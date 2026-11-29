@@ -35,6 +35,8 @@ const PAUSED_REASON_LABELS: Readonly<Record<string, { tr: string; en: string }>>
   user: { tr: 'elle', en: 'by you' },
   idle: { tr: 'boşta kaldığı için', en: 'idle' },
   max_runtime: { tr: 'azami çalışma süresi doldu', en: 'max run time reached' },
+  // The owner’s account was suspended by an operator.
+  suspended: { tr: 'sahibinin hesabı askıda', en: 'owner suspended' },
 };
 
 export function pausedReasonLabel(reason: string, lang: Lang): string {

@@ -245,6 +245,53 @@ export class ApiClient {
     }
   }
 
+  /**
+   * Opens a long-lived `text/event-stream` GET (exec output). The timeout covers only the wait for the response
+   * headers; reading the body is bounded by the caller through `options.signal`. A non-2xx answer is mapped like any
+   * other error. The caller must read or cancel the returned body.
+   */
+  async openStream(path: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
+    const url = this.url(path);
+    const headers: Record<string, string> = { accept: 'text/event-stream', 'user-agent': this.userAgent };
+    if (this.options.apiKey !== undefined) headers.authorization = `Bearer ${this.options.apiKey}`;
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    if (options.signal?.aborted) controller.abort();
+    options.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+
+    this.options.onDebug?.(`→ GET ${path} (stream)`);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, { method: 'GET', headers, redirect: 'manual', signal: controller.signal });
+    } catch (error) {
+      throw this.transportError(error, timedOut, timeoutMs, url);
+    } finally {
+      clearTimeout(timer);
+    }
+    this.options.onDebug?.(`← ${response.status} GET ${path} (stream)`);
+    if (response.status >= 200 && response.status < 300) return response;
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      throw cliError('UNEXPECTED_RESPONSE', { status: response.status });
+    }
+    let text: string;
+    try {
+      text = await readBounded(response, MAX_RESPONSE_BYTES);
+    } catch (error) {
+      throw this.transportError(error, false, timeoutMs, url);
+    }
+    throw mapApiError({
+      status: response.status,
+      body: this.parseJson(text, response.headers.get('content-type')),
+      retryAfter: response.headers.get('retry-after'),
+    });
+  }
+
   private parseJson(text: string, contentType: string | null): unknown {
     if (text.trim() === '') return undefined;
     const looksJson = contentType === null || /\bjson\b/i.test(contentType);

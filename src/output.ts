@@ -44,10 +44,15 @@ export function shouldUseColor(
 export class Output {
   private jsonDocumentWritten = false;
 
-  constructor(private readonly options: OutputOptions) {}
+  constructor(private options: OutputOptions) {}
 
   get lang(): Lang {
     return this.options.lang;
+  }
+
+  /** Applies the profile's `lang` setting once the config is read (the flag and the environment already won). */
+  setLang(lang: Lang): void {
+    this.options = { ...this.options, lang };
   }
 
   get json(): boolean {
@@ -57,6 +62,14 @@ export class Output {
   /** A line of data on stdout (human mode). */
   data(text: string): void {
     this.options.stdout.write(`${redactSecrets(text)}\n`);
+  }
+
+  /**
+   * Remote command output (exec): written as is, without redaction or a trailing newline. It is the user's own data
+   * and is passed on unchanged. Known limit: the API escapes line breaks in the stream as the two characters `\n`, so a literal "\n" text in the output comes back as a line break.
+   */
+  raw(target: 'stdout' | 'stderr', chunk: string): void {
+    this.options[target].write(chunk);
   }
 
   /** True once a JSON document went to stdout; later ones are suppressed (one document per run). */

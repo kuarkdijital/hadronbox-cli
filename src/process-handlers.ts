@@ -9,8 +9,8 @@ export interface ProcessEvents {
 
 /**
  * Last-resort exits. All of them go through the run's Cli, so with `--json` stdout still gets exactly one valid
- * JSON document (`INTERRUPTED` → 130, `INTERNAL` → 1) and debug stacks are redacted. Commands that forward signals
- * to a remote process (sh/exec) install their own SIGINT handling.
+ * JSON document (`INTERRUPTED` → 130, `INTERNAL` → 1) and debug stacks are redacted. SIGINT during a remote command (exec) also ends here
+ * (exit 130): the API cannot signal the remote process, so it may keep running in the machine.
  */
 export function installProcessHandlers(proc: ProcessEvents, cli: Cli, exit: (code: number) => void): void {
   proc.once('SIGINT', () => {

@@ -1,9 +1,18 @@
-import { localize, type Localized } from '../i18n';
+import { interpolate, localize, type Localized } from '../i18n';
 import { isRecord, type JsonObject, type JsonValue } from '../json';
 import { sanitizeServerText } from '../redact';
 import { CliError, cliError } from './cli-error';
 import { ExitCode } from './exit-codes';
-import { API_ERROR_MESSAGES, GENERIC_PLAN_LIMIT } from './messages';
+import {
+  API_ERROR_MESSAGES,
+  GENERIC_PLAN_LIMIT,
+  IDLE_TIMEOUT_RANGE_DETAILED,
+  PLAN_LIMIT_DETAILED,
+  PLAN_LIMIT_LABELS,
+  PLAN_LIMIT_SIZE_DETAILED,
+  PLAN_LIMIT_TAIL_SOON,
+  PLAN_LIMIT_TAIL_UPGRADE,
+} from './messages';
 
 /** Panel API error body. */
 export interface ApiErrorBody {
@@ -47,6 +56,57 @@ export function parseApiErrorBody(value: unknown): ApiErrorBody | null {
   return body;
 }
 
+const SIZE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+/**
+ * PLAN_LIMIT_SIZE details → message params, or null when they are missing or malformed (then the
+ * plain PLAN_LIMIT_SIZE copy is used). Only short lowercase size names and finite positive numbers are accepted.
+ */
+export function sizeLimitParams(details: JsonValue | undefined): Record<string, string | number> | null {
+  if (!isRecord(details)) return null;
+  const { size, maxVcpu, maxMemoryMib, allowedSizes } = details;
+  if (typeof size !== 'string' || !SIZE_NAME.test(size)) return null;
+  if (typeof maxVcpu !== 'number' || !(maxVcpu > 0) || typeof maxMemoryMib !== 'number' || !(maxMemoryMib > 0))
+    return null;
+  if (!Array.isArray(allowedSizes)) return null;
+  const allowed = allowedSizes.filter((s): s is string => typeof s === 'string' && SIZE_NAME.test(s)).slice(0, 8);
+  return {
+    size,
+    maxVcpu,
+    maxMemoryGib: Math.round((maxMemoryMib / 1024) * 10) / 10,
+    allowed: allowed.length > 0 ? allowed.join(', ') : '-',
+  };
+}
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 1e9;
+
+/**
+ * A limit error with the uniform details (`resource`, `limit`, `used`, `planBased`, `paymentsEnabled`) →
+ * "<label> sınırına ulaştın (used/limit)." + a tail: "yakında" while payments are off, the plans link while they are
+ * on, nothing for platform constants. Null when the details are missing / malformed (the fixed copy is used then).
+ */
+export function planLimitMessage(details: JsonValue | undefined): Localized | null {
+  if (!isRecord(details)) return null;
+  const { resource, limit, used, planBased, paymentsEnabled } = details;
+  if (typeof resource !== 'string' || !isCount(limit) || !isCount(used)) return null;
+  const label = PLAN_LIMIT_LABELS[resource];
+  if (!label || typeof planBased !== 'boolean' || typeof paymentsEnabled !== 'boolean') return null;
+  const tr = interpolate(PLAN_LIMIT_DETAILED.tr, { label: label.tr, used, limit });
+  const en = interpolate(PLAN_LIMIT_DETAILED.en, { label: label.en, used, limit });
+  if (!planBased) return { tr, en };
+  const tail = paymentsEnabled ? PLAN_LIMIT_TAIL_UPGRADE : PLAN_LIMIT_TAIL_SOON;
+  return { tr: `${tr} ${tail.tr}`, en: `${en} ${tail.en}` };
+}
+
+/** IDLE_TIMEOUT_OUT_OF_RANGE details → message, or null when malformed. */
+export function idleTimeoutRangeMessage(details: JsonValue | undefined): Localized | null {
+  if (!isRecord(details)) return null;
+  const { min, max, requested } = details;
+  if (!isCount(min) || !isCount(max) || typeof requested !== 'number' || !Number.isFinite(requested)) return null;
+  return localize(IDLE_TIMEOUT_RANGE_DETAILED, { min, max, requested });
+}
+
 /** HTTP status → CLI exit code (README "Çıkış kodları"). */
 export function exitCodeForStatus(status: number): number {
   if (status === 426) return ExitCode.CLI_UPGRADE;
@@ -64,16 +124,20 @@ export function exitCodeForStatus(status: number): number {
 /** Code-based exit codes win over the status so the contract holds even if an endpoint picks an odd status. */
 export function exitCodeForApiCode(code: string): number | undefined {
   if (code === 'VALIDATION') return ExitCode.USAGE;
-  if (code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED') return ExitCode.PLAN_LIMIT;
+  if (code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED' || code === 'AUTO_PAUSE_REQUIRED') {
+    return ExitCode.PLAN_LIMIT;
+  }
   if (code === 'INVALID_STATE') return ExitCode.INVALID_STATE;
   if (code.endsWith('_NOT_FOUND') || code === 'UNKNOWN_SANDBOX') return ExitCode.NOT_FOUND;
   if (
     code === 'INVALID_API_KEY' ||
+    code === 'UNAUTHENTICATED' ||
     code === 'SESSION_REQUIRED' ||
     code === 'SESSION_INVALID' ||
     code === 'TOKEN_INVALID' ||
     code === 'EMAIL_NOT_VERIFIED' ||
     code === 'NOT_A_MEMBER' ||
+    code === 'ORG_REQUIRES_TWO_FACTOR' ||
     code === 'FORBIDDEN_ROLE'
   ) {
     return ExitCode.AUTH;
@@ -122,9 +186,33 @@ export function mapApiError(input: ApiErrorInput): CliError {
   if (status === 426 || code === 'CLI_UPGRADE_REQUIRED') {
     return withStatus(cliError('CLI_UPGRADE_REQUIRED'));
   }
+  // Retryable codes with their own copy (SANDBOX_HOST_BUSY, TERMINAL_LIMIT_MACHINE, EDGE_UNAVAILABLE, ...) keep their
+  // code and message; the exit code stays 7 like every retryable status.
+  const retryableKnown =
+    code !== undefined && (status === 429 || status === 502 || status === 503 || status === 504)
+      ? API_ERROR_MESSAGES[code]
+      : undefined;
+  if (code !== undefined && retryableKnown !== undefined) {
+    return new CliError({
+      code,
+      exitCode: ExitCode.NETWORK,
+      message: localize(retryableKnown, { detail: serverMessage ?? '-' }),
+      details,
+      httpStatus: status,
+    });
+  }
   if (status === 429) {
     const retryAfter = retryAfterSeconds ?? 30;
     return withStatus(cliError('RATE_LIMITED', { retryAfter }));
+  }
+  if (code === 'SANDBOX_HOST_UNAVAILABLE') {
+    return withStatus(cliError('SANDBOX_HOST_UNAVAILABLE', { retryAfter: retryAfterSeconds ?? 5 }));
+  }
+  if (code === 'HOST_CAPACITY_EXHAUSTED') {
+    return withStatus(cliError('HOST_CAPACITY_EXHAUSTED', { retryAfter: retryAfterSeconds ?? 30 }));
+  }
+  if (code === 'MACHINE_IMAGE_UNAVAILABLE') {
+    return withStatus(cliError('MACHINE_IMAGE_UNAVAILABLE'));
   }
   if (status === 502 || status === 503 || status === 504 || code === 'AUTH_BUSY') {
     return withStatus(cliError('SERVICE_UNAVAILABLE'));
@@ -132,8 +220,18 @@ export function mapApiError(input: ApiErrorInput): CliError {
 
   if (code !== undefined) {
     const known = API_ERROR_MESSAGES[code];
+    const sizeParams = code === 'PLAN_LIMIT_SIZE' ? sizeLimitParams(body?.details) : null;
+    const limitMessage =
+      code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED' ? planLimitMessage(body?.details) : null;
+    const idleMessage = code === 'IDLE_TIMEOUT_OUT_OF_RANGE' ? idleTimeoutRangeMessage(body?.details) : null;
     let message: Localized;
-    if (known) {
+    if (sizeParams) {
+      message = localize(PLAN_LIMIT_SIZE_DETAILED, sizeParams);
+    } else if (limitMessage) {
+      message = limitMessage;
+    } else if (idleMessage) {
+      message = idleMessage;
+    } else if (known) {
       message = localize(known, { detail: serverMessage ?? '-' });
     } else if (code.startsWith('PLAN_LIMIT_')) {
       message = GENERIC_PLAN_LIMIT;

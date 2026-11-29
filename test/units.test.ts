@@ -10,7 +10,7 @@ import type { CommandSpec } from '../src/commands/types';
 import { COMMANDS } from '../src/commands';
 import { ensurePrivateDir } from '../src/config/secure-file';
 import { cliError, toRemoteSetupError } from '../src/errors/cli-error';
-import { formatMinutes, renderTable } from '../src/format';
+import { formatMinutes, pausedReasonLabel, renderTable } from '../src/format';
 import { isYes, readAllStdin, readLine, type TtyInput } from '../src/prompt';
 import { maskUrlCredentials } from '../src/redact';
 import { fakeMachine } from './fake-api';
@@ -122,7 +122,7 @@ describe('exec/sh failure details', () => {
 
   it('ctx.markRemoteStarted() flows into the 125 error of a passthrough command', async () => {
     const exec: CommandSpec = {
-      name: 'exec',
+      name: 'rexec',
       summary: { tr: 'x', en: 'x' },
       usage: 'exec',
       examples: ['hb exec'],
@@ -132,7 +132,7 @@ describe('exec/sh failure details', () => {
         throw cliError('TIMEOUT', { seconds: 60 });
       },
     };
-    const r = await runCli(['exec', '--json'], { commands: [...COMMANDS, exec] });
+    const r = await runCli(['rexec', '--json'], { commands: [...COMMANDS, exec] });
     expect(r.code).toBe(125);
     expect(JSON.parse(r.stdout)).toMatchObject({
       error: { code: 'TIMEOUT', details: { remoteStarted: true, reason: 'timeout', cliExitCode: 7 } },
@@ -178,5 +178,15 @@ describe('secret prompt input', () => {
     const pending = readLine(input, new MemoryWriter(), false);
     input.type('hb\u001b[A_\u001bOPx\u001b[1;5Cy\r');
     await expect(pending).resolves.toBe('hb_xy');
+  });
+});
+
+describe('pausedReasonLabel', () => {
+  it('labels every API pause reason (user | idle | max_runtime | suspended); unknown values pass through', () => {
+    expect(pausedReasonLabel('user', 'tr')).toBe('elle');
+    expect(pausedReasonLabel('idle', 'en')).toBe('idle');
+    expect(pausedReasonLabel('max_runtime', 'tr')).toBe('azami çalışma süresi doldu');
+    expect(pausedReasonLabel('suspended', 'tr')).toBe('sahibinin hesabı askıda');
+    expect(pausedReasonLabel('future', 'en')).toBe('future');
   });
 });

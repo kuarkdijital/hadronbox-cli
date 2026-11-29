@@ -1,4 +1,5 @@
 import { cliError } from '../errors/cli-error';
+import { isLang, type Lang } from '../i18n';
 import { isRecord } from '../json';
 import { maskUrlCredentials } from '../redact';
 import { configPaths, type ConfigPaths, type Env, type PlatformInfo } from './paths';
@@ -12,6 +13,8 @@ export const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 /** Non-secret per-profile settings. Credentials never live in this file. */
 export interface ProfileSettings {
   readonly apiUrl?: string;
+  /** Message language of this profile (`hb config set lang tr|en`); `--lang` and HADRONBOX_LANG win over it. */
+  readonly lang?: Lang;
   /**
    * Origin (`https://host[:port]`) the stored key of this profile was verified against by `hb login`. The
    * stored key is only ever sent to this origin; it is a binding, not a routing setting (that is `apiUrl`).
@@ -55,8 +58,12 @@ function parseConfig(raw: string, file: string): ConfigFile {
       if (value.credentialOrigin !== undefined && typeof value.credentialOrigin !== 'string') {
         throw cliError('CONFIG_INVALID', { path: file });
       }
+      if (value.lang !== undefined && !isLang(value.lang)) {
+        throw cliError('CONFIG_INVALID', { path: file });
+      }
       profiles[name] = {
         ...(value.apiUrl === undefined ? {} : { apiUrl: value.apiUrl }),
+        ...(value.lang === undefined ? {} : { lang: value.lang }),
         ...(value.credentialOrigin === undefined ? {} : { credentialOrigin: value.credentialOrigin }),
       };
     }
@@ -83,6 +90,9 @@ export async function writeConfigFile(file: string, config: ConfigFile, onWarnin
     assertProfileName(name);
     if (settings.apiUrl !== undefined) normalizeApiUrl(settings.apiUrl);
     if (settings.credentialOrigin !== undefined) normalizeApiUrl(settings.credentialOrigin);
+    if (settings.lang !== undefined && !isLang(settings.lang)) {
+      throw cliError('INVALID_CONFIG_VALUE', { key: 'lang', value: String(settings.lang), allowed: 'tr, en' });
+    }
   }
   if (config.activeProfile !== undefined) assertProfileName(config.activeProfile);
   await writePrivateFile(file, `${JSON.stringify(config, null, 2)}\n`, onWarning);

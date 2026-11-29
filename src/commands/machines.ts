@@ -104,6 +104,33 @@ const listCommand: CommandSpec = {
   },
 };
 
+const IDLE_TIMEOUT_OPTION = {
+  type: 'string',
+  valueName: 'dakika',
+  description: {
+    tr: 'Boşta kalınca kaç dakika sonra duraklatılsın (5 ile planın süresi arası; ücretsiz beta: en fazla 15)',
+    en: 'Idle minutes before auto-pause (5 up to the plan value; free beta: at most 15)',
+  },
+} as const;
+
+const NO_AUTO_PAUSE_OPTION = {
+  type: 'boolean',
+  description: {
+    tr: 'Boşta kalınca otomatik duraklatma (planın izin vermesi gerekir; ücretsiz betada kapatılamaz)',
+    en: 'Do not auto-pause when idle (the plan must allow it; not on the free beta)',
+  },
+} as const;
+
+/** `--idle-timeout <minutes>`: a whole number 1..1440 (the API checks the plan bounds). */
+function idleTimeoutValue(ctx: CommandContext): number | undefined {
+  const raw = stringValue(ctx.args.values, 'idle-timeout');
+  if (raw === undefined) return undefined;
+  if (!/^\d{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1440) {
+    throw cliError('INVALID_OPTION_VALUE', { option: '--idle-timeout', value: raw, allowed: '1–1440' });
+  }
+  return Number(raw);
+}
+
 /** Default name for `create` without a name: `hb-<word>-NN` (like the landing demo `hb-ajan-01`). */
 const NAME_WORDS = ['ajan', 'bulut', 'deniz', 'nehir', 'orman', 'kuzey', 'yildiz', 'ruzgar', 'kaya', 'gunes'] as const;
 const NAME_ATTEMPTS = 5;
@@ -117,7 +144,8 @@ const createCommand: CommandSpec = {
   name: 'create',
   aliases: ['new'],
   summary: { tr: 'Yeni makine oluşturur; adı stdout’a yazar', en: 'Create a machine; prints its name on stdout' },
-  usage: 'machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--no-auto-pause]',
+  usage:
+    'machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--idle-timeout <dakika>] [--no-auto-pause]',
   examples: ['hb machines create', 'hb create web --size large', 'NAME=$(hb create) && hb status "$NAME"'],
   maxPositionals: 1,
   options: {
@@ -126,8 +154,8 @@ const createCommand: CommandSpec = {
       valueName: MACHINE_SIZES.join('|'),
       choices: MACHINE_SIZES,
       description: {
-        tr: 'Boyut (varsayılan medium; plan izin vermeli)',
-        en: 'Size (default medium; must be allowed by the plan)',
+        tr: 'Boyut: small 2 vCPU/4 GiB (varsayılan), medium 4/8, large 8/16. Planın vCPU/RAM sınırını aşan boyut reddedilir (ücretsiz beta: small; medium/large ücretli dönemde)',
+        en: 'Size: small 2 vCPU/4 GiB (default), medium 4/8, large 8/16. A size above the plan vCPU/RAM limit is refused (free beta: small; medium/large with the paid period)',
       },
     },
     template: {
@@ -138,12 +166,13 @@ const createCommand: CommandSpec = {
     snapshot: {
       type: 'string',
       valueName: 'snp_…',
-      description: { tr: 'Snapshot’tan oluştur', en: 'Create from a snapshot' },
+      description: {
+        tr: 'Snapshot’tan oluştur (snapshot’ı panelden alırsın; CLI’da snapshot komutu henüz yok)',
+        en: 'Create from a snapshot (take it in the panel; the CLI has no snapshot command yet)',
+      },
     },
-    'no-auto-pause': {
-      type: 'boolean',
-      description: { tr: 'Boşta kalınca otomatik duraklatma', en: 'Do not auto-pause when idle' },
-    },
+    'idle-timeout': IDLE_TIMEOUT_OPTION,
+    'no-auto-pause': NO_AUTO_PAUSE_OPTION,
   },
   async run(ctx) {
     const given = ctx.args.positionals[0];
@@ -160,6 +189,8 @@ const createCommand: CommandSpec = {
     if (size !== undefined) base.size = size;
     if (template !== undefined) base.templateCode = template;
     if (snapshot !== undefined) base.snapshotId = snapshot;
+    const idleTimeout = idleTimeoutValue(ctx);
+    if (idleTimeout !== undefined) base.idleTimeoutMinutes = idleTimeout;
     if (booleanValue(ctx.args.values, 'no-auto-pause')) base.autoPause = false;
 
     const api = await ctx.services.api();
@@ -428,6 +459,61 @@ export function renderStatus(machine: Machine, info: IdleInfo, lang: Lang): stri
   return renderFields(fields);
 }
 
+const setCommand: CommandSpec = {
+  name: 'set',
+  aliases: ['configure'],
+  summary: {
+    tr: 'Makinenin boşta durdurma süresini ve otomatik duraklatmasını değiştirir',
+    en: 'Change a machine’s idle timeout and auto-pause',
+  },
+  usage: 'machines set <ad> [--idle-timeout <dakika>] [--auto-pause | --no-auto-pause]',
+  examples: ['hb machines set web --idle-timeout 10', 'hb set web --auto-pause', 'hb set web --no-auto-pause'],
+  maxPositionals: 1,
+  options: {
+    'idle-timeout': IDLE_TIMEOUT_OPTION,
+    'auto-pause': {
+      type: 'boolean',
+      description: { tr: 'Otomatik duraklatmayı aç', en: 'Turn auto-pause on' },
+    },
+    'no-auto-pause': NO_AUTO_PAUSE_OPTION,
+  },
+  async run(ctx) {
+    const ref = requireMachineArg(ctx);
+    const on = booleanValue(ctx.args.values, 'auto-pause');
+    const off = booleanValue(ctx.args.values, 'no-auto-pause');
+    if (on && off) throw cliError('CONFLICTING_OPTIONS', { first: '--auto-pause', second: '--no-auto-pause' });
+    const idleTimeout = idleTimeoutValue(ctx);
+    const body: JsonObject = {};
+    if (idleTimeout !== undefined) body.idleTimeoutMinutes = idleTimeout;
+    if (on) body.autoPause = true;
+    if (off) body.autoPause = false;
+    if (Object.keys(body).length === 0) {
+      throw cliError('MISSING_ARGUMENT', { name: '--idle-timeout | --auto-pause | --no-auto-pause' });
+    }
+    const api = await ctx.services.api();
+    const machine = await resolveMachine(api, ref);
+    const updated = await api.request('PATCH', apiPath`/sandboxes/${machine.id}`, parseMachine, { body });
+    const { lang } = ctx;
+    const autoPause = !updated.autoPause
+      ? lang === 'tr'
+        ? 'kapalı'
+        : 'off'
+      : updated.idleTimeoutMinutes !== null
+        ? lang === 'tr'
+          ? `${formatMinutes(updated.idleTimeoutMinutes, lang)} boşta kalınca`
+          : `after ${formatMinutes(updated.idleTimeoutMinutes, lang)} idle`
+        : lang === 'tr'
+          ? 'açık'
+          : 'on';
+    ctx.out.result(
+      lang === 'tr'
+        ? `Makine ayarlandı: ${updated.name} (otomatik duraklatma: ${autoPause})`
+        : `Machine updated: ${updated.name} (auto-pause: ${autoPause})`,
+      updated.raw,
+    );
+  },
+};
+
 const statusCommand: CommandSpec = {
   name: 'status',
   aliases: ['show'],
@@ -455,6 +541,7 @@ export const MACHINE_SUBCOMMANDS: readonly CommandSpec[] = [
   listCommand,
   createCommand,
   statusCommand,
+  setCommand,
   pauseCommand,
   resumeCommand,
   removeCommand,
@@ -464,14 +551,14 @@ export const machinesCommand: CommandSpec = {
   name: 'machines',
   aliases: ['machine', 'm'],
   summary: {
-    tr: 'Makine yönetimi (ls, create, status, pause, resume, rm)',
-    en: 'Manage machines (ls, create, status, pause, resume, rm)',
+    tr: 'Makine yönetimi (ls, create, status, set, pause, resume, rm)',
+    en: 'Manage machines (ls, create, status, set, pause, resume, rm)',
   },
   usage: 'machines <alt komut> [ad] [seçenekler]',
   examples: ['hb machines ls', 'hb machines create web', 'hb machines rm web --yes'],
   notes: {
-    tr: 'Kısa yollar: hb ls · hb create · hb status · hb pause · hb resume · hb rm',
-    en: 'Shortcuts: hb ls · hb create · hb status · hb pause · hb resume · hb rm',
+    tr: 'Kısa yollar: hb ls · hb create · hb status · hb set · hb pause · hb resume · hb rm',
+    en: 'Shortcuts: hb ls · hb create · hb status · hb set · hb pause · hb resume · hb rm',
   },
   subcommands: MACHINE_SUBCOMMANDS,
 };

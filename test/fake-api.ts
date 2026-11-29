@@ -43,8 +43,14 @@ export interface FakeApiOptions {
   meError?: { status: number; code: string };
   /** Reject creates with 402 PLAN_LIMIT_MACHINES. */
   quotaFull?: boolean;
+  /** Plan size limits; a create whose preset is above them → 402 PLAN_LIMIT_SIZE with details. */
+  sizeLimits?: { maxVcpu: number; maxMemoryMib: number };
   /** Reject the first N creates of generated names (hb-…) with NAME_TAKEN. */
   takenGeneratedNames?: number;
+  /** Reject creates with the uniform 402 limit body (details { resource, limit, used, ... }). */
+  quotaFullDetailed?: { paymentsEnabled: boolean };
+  /** The plan allows auto-pause off (else 403 AUTO_PAUSE_REQUIRED); idle bounds 5..15 like the free beta. */
+  autoPauseOptional?: boolean;
 }
 
 let counter = 0;
@@ -86,6 +92,7 @@ export interface FakeMachineResponse extends FakeMachine {
   updatedAt: string;
   deletedAt: string | null;
   source: { type: 'template'; ref: string; label: string };
+  workspace: 'persistent' | 'ephemeral';
 }
 
 export interface FakeMachineDetailResponse extends FakeMachineResponse {
@@ -104,6 +111,7 @@ export function toResponse(m: FakeMachine): FakeMachineResponse {
     updatedAt: m.createdAt,
     deletedAt: null,
     source: { type: 'template', ref: `t:${m.templateCode ?? 'standard'}`, label: m.templateCode ?? 'standard' },
+    workspace: 'ephemeral',
   };
 }
 
@@ -113,8 +121,32 @@ export function toDetailResponse(m: FakeMachine): FakeMachineDetailResponse {
 
 /** GET /me fixture; checked against the server's MeResponse type in a private contract check. */
 export const ME = {
-  user: { id: 'usr_1', email: 'sen@ornek.com', name: 'Sen', emailVerified: true, createdAt: '2026-01-01T00:00:00Z' },
-  organization: { id: 'org_1', name: 'Kişisel', slug: 'kisisel', isPersonal: true },
+  user: {
+    id: 'usr_1',
+    email: 'sen@ornek.com',
+    name: 'Sen',
+    emailVerified: true,
+    createdAt: '2026-01-01T00:00:00Z',
+    pendingEmail: null,
+    pendingEmailExpiresAt: null,
+    consent: {
+      termsVersion: 'v1',
+      kvkkNoticeVersion: 'v1',
+      acceptedAt: '2026-01-01T00:00:00Z',
+      required: false,
+      changed: { terms: false, kvkkNotice: false },
+      current: { termsVersion: 'v1', kvkkNoticeVersion: 'v1' },
+    },
+    notifyUsageEmails: true,
+  },
+  organization: {
+    id: 'org_1',
+    name: 'Kişisel',
+    slug: 'kisisel',
+    isPersonal: true,
+    deletionScheduledAt: null,
+    deletionKind: null,
+  },
   membership: { role: 'owner' as const },
   memberships: [{ organizationId: 'org_1', name: 'Kişisel', isPersonal: true, role: 'owner' as const }],
   plan: {
@@ -137,11 +169,16 @@ export const ME = {
       maxExposedPorts: 2,
       publicPortsAllowed: false,
       maxTerminalSessions: 3,
+      autoPauseOptional: false,
     },
     machineSizes: [{ size: 'medium' as const, vcpu: 2, memoryGib: 4, diskGib: 20, allowed: true }],
   },
-  betaInvites: { total: 0, used: 0 },
+  betaInvites: { total: 0, used: 0, enabled: true },
   auth: { type: 'api_key' as const, apiKey: { id: 'key_1', name: 'dizüstü' } },
+  // Always false for API keys (operator console visibility, sessions only).
+  platformOperator: false,
+  // The CLI never blocks on it (API keys keep working, with a Warning header on writes).
+  consentRequired: false,
 };
 
 /** GET /sandboxes envelope; checked against the server's PaginatedApiResponse type in a private contract check. */
@@ -157,9 +194,24 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function error(res: ServerResponse, status: number, code: string, message = code): void {
-  send(res, status, { statusCode: status, error: 'Error', code, message });
+function error(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message = code,
+  details?: Record<string, unknown>,
+): void {
+  send(res, status, { statusCode: status, error: 'Error', code, message, ...(details ? { details } : {}) });
 }
+
+/** Mirror of the API machine size presets (small/medium/large). */
+const SIZE_PRESETS = {
+  small: { vcpu: 2, memoryMib: 4096 },
+  medium: { vcpu: 4, memoryMib: 8192 },
+  large: { vcpu: 8, memoryMib: 16384 },
+} as const;
+type FakeSize = keyof typeof SIZE_PRESETS;
+const isFakeSize = (v: unknown): v is FakeSize => v === 'small' || v === 'medium' || v === 'large';
 
 function data(res: ServerResponse, status: number, value: unknown): void {
   send(res, status, { data: value, meta: { timestamp: new Date().toISOString() } });
@@ -240,6 +292,31 @@ export class FakeApi {
     if (segments.length === 1 && method === 'POST') {
       const input = body as Record<string, unknown>;
       if (this.options.quotaFull) return error(res, 402, 'PLAN_LIMIT_MACHINES', 'Machine quota reached');
+      if (this.options.quotaFullDetailed) {
+        const { paymentsEnabled } = this.options.quotaFullDetailed;
+        return error(res, 402, 'PLAN_LIMIT_MACHINES', 'server text', {
+          resource: 'machines',
+          limit: 2,
+          used: 2,
+          planBased: true,
+          paymentsEnabled,
+          ...(paymentsEnabled ? { upgradeUrl: '/panel/planlar' } : {}),
+        });
+      }
+      const size: FakeSize = isFakeSize(input.size) ? input.size : 'small';
+      const lim = this.options.sizeLimits;
+      if (lim) {
+        const fits = (s: FakeSize) =>
+          SIZE_PRESETS[s].vcpu <= lim.maxVcpu && SIZE_PRESETS[s].memoryMib <= lim.maxMemoryMib;
+        if (!fits(size)) {
+          return error(res, 402, 'PLAN_LIMIT_SIZE', `Machine size ${size} is above your plan limit`, {
+            size,
+            ...SIZE_PRESETS[size],
+            ...lim,
+            allowedSizes: (Object.keys(SIZE_PRESETS) as FakeSize[]).filter(fits),
+          });
+        }
+      }
       const name = String(input.name);
       if (name.startsWith('hb-') && this.generatedRejected < (this.options.takenGeneratedNames ?? 0)) {
         this.generatedRejected += 1;
@@ -249,7 +326,7 @@ export class FakeApi {
       const machine = fakeMachine({
         name,
         status: 'creating',
-        size: input.size === 'small' || input.size === 'large' ? input.size : 'medium',
+        size,
         autoPause: input.autoPause !== false,
         templateCode: typeof input.templateCode === 'string' ? input.templateCode : 'standard',
         lastActiveAt: null,
@@ -260,6 +337,24 @@ export class FakeApi {
     const machine = this.machines.find((m) => m.sandboxId === segments[1]);
     if (!machine) return error(res, 404, 'SANDBOX_NOT_FOUND', 'Machine not found');
     if (segments.length === 2 && method === 'GET') return data(res, 200, toDetailResponse(machine));
+    if (segments.length === 2 && method === 'PATCH') {
+      const input = body as Record<string, unknown>;
+      if (input.autoPause === false && !this.options.autoPauseOptional) {
+        return error(res, 403, 'AUTO_PAUSE_REQUIRED', 'server text', {
+          resource: 'autoPauseOff',
+          paymentsEnabled: false,
+        });
+      }
+      if (typeof input.idleTimeoutMinutes === 'number') {
+        const requested = input.idleTimeoutMinutes;
+        if (requested < 5 || requested > 15) {
+          return error(res, 400, 'IDLE_TIMEOUT_OUT_OF_RANGE', 'server text', { min: 5, max: 15, requested });
+        }
+        machine.idleTimeoutMinutes = requested;
+      }
+      if (typeof input.autoPause === 'boolean') machine.autoPause = input.autoPause;
+      return data(res, 200, toResponse(machine));
+    }
     const action = segments[2];
     if (method === 'POST' && action === 'pause') {
       if (machine.status !== 'running') return error(res, 409, 'INVALID_STATE');

@@ -29,7 +29,8 @@ const T = {
   },
 } as const;
 
-const ENV_VARS: readonly { name: string; tr: string; en: string }[] = [
+/** Environment variables listed in the root help. Exported so the reference documentation is generated from this list. */
+export const ENV_VARS: readonly { name: string; tr: string; en: string }[] = [
   {
     name: 'HADRONBOX_API_KEY',
     tr: 'API anahtarı (hb_live_…); kayıtlı girişten önce gelir',

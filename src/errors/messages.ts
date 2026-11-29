@@ -105,6 +105,16 @@ export const CLI_ERRORS = {
     tr: 'Profil adı geçersiz: "{profile}". Küçük harf, rakam, "-" ve "_" kullan (en çok 32 karakter).',
     en: 'Invalid profile name: "{profile}". Use lowercase letters, digits, "-" and "_" (max 32 characters).',
   },
+  UNKNOWN_CONFIG_KEY: {
+    exit: ExitCode.USAGE,
+    tr: 'Bilinmeyen ayar: "{key}". Geçerli ayarlar: {allowed}.',
+    en: 'Unknown setting: "{key}". Valid settings: {allowed}.',
+  },
+  INVALID_CONFIG_VALUE: {
+    exit: ExitCode.USAGE,
+    tr: '{key} ayarı için geçersiz değer: "{value}". Geçerli değerler: {allowed}.',
+    en: 'Invalid value for setting {key}: "{value}". Allowed values: {allowed}.',
+  },
   AUTH_REQUIRED: {
     exit: ExitCode.AUTH,
     tr: 'Giriş yapılmamış. HADRONBOX_API_KEY ortam değişkenini tanımla veya "hb login" çalıştır.',
@@ -154,6 +164,30 @@ export const CLI_ERRORS = {
     exit: ExitCode.NETWORK,
     tr: 'Hizmet şu an kullanılamıyor. Biraz sonra tekrar dene.',
     en: 'The service is temporarily unavailable. Try again shortly.',
+  },
+  // 503 SANDBOX_HOST_UNAVAILABLE — the machine's host cannot be reached; retryable.
+  SANDBOX_HOST_UNAVAILABLE: {
+    exit: ExitCode.NETWORK,
+    tr: 'Makinenin sunucusu şu an yanıt vermiyor. {retryAfter} sn sonra tekrar dene.',
+    en: 'The machine’s host is not responding right now. Try again in {retryAfter} s.',
+  },
+  // 503 HOST_CAPACITY_EXHAUSTED — no host has room for the machine right now; retryable.
+  HOST_CAPACITY_EXHAUSTED: {
+    exit: ExitCode.NETWORK,
+    tr: 'Şu an bu makine için boş kapasite yok. {retryAfter} sn sonra tekrar dene.',
+    en: 'There is no free capacity for this machine right now. Try again in {retryAfter} s.',
+  },
+  // 503 MACHINE_IMAGE_UNAVAILABLE — the chosen image is not available on this deployment; not fixed by waiting.
+  MACHINE_IMAGE_UNAVAILABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'Seçilen makine imajı bu ortamda henüz kullanılamıyor. Başka bir imaj seç.',
+    en: 'The selected machine image is not available in this environment yet. Pick another image.',
+  },
+  // exec: the output stream ended or broke after the command had started.
+  EXEC_STREAM_LOST: {
+    exit: ExitCode.NETWORK,
+    tr: 'Komut çıktısı beklenmedik biçimde kesildi; komut makinede çalışmaya devam etmiş olabilir.',
+    en: 'The command output stream was cut off unexpectedly; the command may still be running in the machine.',
   },
   SERVER_ERROR: {
     exit: ExitCode.GENERAL,
@@ -206,6 +240,8 @@ export type CliErrorCode = keyof typeof CLI_ERRORS;
 export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   VALIDATION: { tr: 'İstek doğrulanamadı: {detail}', en: 'Request validation failed: {detail}' },
   INVALID_API_KEY: CLI_ERRORS.INVALID_API_KEY,
+  // 401 without a usable credential: the CLI always sends its key, so the key was not recognised.
+  UNAUTHENTICATED: CLI_ERRORS.INVALID_API_KEY,
   SESSION_REQUIRED: {
     tr: 'Bu işlem API anahtarıyla yapılamaz; hadronbox.tr panelinden yap.',
     en: 'This action is not available with an API key; use the hadronbox.tr panel.',
@@ -215,6 +251,10 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   EMAIL_NOT_VERIFIED: {
     tr: 'E-posta adresin doğrulanmamış. hadronbox.tr üzerinden doğruladıktan sonra tekrar dene.',
     en: 'Your email address is not verified. Verify it on hadronbox.tr and try again.',
+  },
+  ORG_REQUIRES_TWO_FACTOR: {
+    tr: 'Bu organizasyon iki adımlı doğrulama gerektiriyor. hadronbox.tr/panel/hesap adresinden iki adımlı doğrulamayı aç.',
+    en: 'This organization requires two-factor authentication. Turn it on at hadronbox.tr/panel/hesap.',
   },
   NOT_A_MEMBER: {
     tr: 'Bu organizasyonun üyesi değilsin.',
@@ -248,6 +288,12 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Webhook kotan doldu.',
     en: 'You have reached your webhook limit.',
   },
+  // size above plan maxVcpu / maxMemoryMib. PLAN_LIMIT_SIZE_DETAILED is used when the body has
+  // `details` (size, maxVcpu, maxMemoryMib, allowedSizes); this is the fallback for a body without them.
+  PLAN_LIMIT_SIZE: {
+    tr: 'Seçtiğin makine boyutu planının sınırlarını aşıyor. Daha küçük bir --size seç; daha büyük makineler ücretli dönemde açılacak.',
+    en: 'The machine size you chose is above your plan limits. Pick a smaller --size; larger machines open with the paid period.',
+  },
   SANDBOX_NOT_FOUND: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
   UNKNOWN_SANDBOX: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
   SNAPSHOT_NOT_FOUND: { tr: 'Snapshot bulunamadı.', en: 'Snapshot not found.' },
@@ -263,6 +309,140 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   },
   NAME_TAKEN: { tr: 'Bu ad zaten kullanılıyor.', en: 'This name is already taken.' },
   RESERVED_NAME: { tr: 'Bu ad ayrılmış, başka bir ad seç.', en: 'This name is reserved; choose another.' },
+  SANDBOX_HOST_BUSY: {
+    tr: 'Makinenin sunucusunda şu an çok fazla komut çalışıyor. Birkaç saniye sonra tekrar dene.',
+    en: 'Too many commands are running on the machine’s host. Try again in a few seconds.',
+  },
+  PLAN_CATALOG_MISSING: {
+    tr: 'Plan bilgisi şu an okunamıyor. Biraz sonra tekrar dene.',
+    en: 'Plan information is unavailable right now. Try again shortly.',
+  },
+  ENCRYPTION_UNAVAILABLE: {
+    tr: 'Ortam değişkenleri şu an şifrelenemiyor. Biraz sonra tekrar dene.',
+    en: 'Environment variables cannot be encrypted right now. Try again shortly.',
+  },
+  RESERVED_ENV_KEY: {
+    tr: 'Bu ortam değişkeni adı ayrılmış, kullanılamaz.',
+    en: 'This environment variable name is reserved.',
+  },
+  CONFLICTING_SOURCE: {
+    tr: '--template ve --snapshot birlikte verilemez.',
+    en: '--template and --snapshot cannot be given together.',
+  },
+  ACCOUNT_SUSPENDED: { tr: 'Hesabın askıya alınmış.', en: 'This account is suspended.' },
+  ACCOUNT_INACTIVE: { tr: 'Hesabın etkin değil.', en: 'This account is inactive.' },
+  ACCOUNT_DELETION_PENDING: {
+    tr: 'Hesabın silinmek üzere (30 günlük geri alma süresinde). Geri almak için hadronbox.tr panelini kullan.',
+    en: 'Your account is scheduled for deletion (30-day undo window). Use the hadronbox.tr panel to undo it.',
+  },
+  MACHINE_OWNER_SUSPENDED: {
+    tr: 'Makinenin sahibi askıya alındığı için makine devam ettirilemez.',
+    en: 'The machine cannot be resumed because its owner is suspended.',
+  },
+  MACHINE_ABUSE_HOLD: {
+    tr: 'Makine, açık bir kötüye kullanım incelemesi nedeniyle bekletiliyor. Destekle iletişime geç.',
+    en: 'The machine is on hold because of an open abuse review. Contact support.',
+  },
+  ORGANIZATION_DELETION_PENDING: {
+    tr: 'Organizasyon silinmek üzere; silinene kadar salt okunur.',
+    en: 'The organization is scheduled for deletion and is read-only until then.',
+  },
+  INSUFFICIENT_SCOPE: {
+    tr: 'Bu API anahtarının kapsamı bu işleme yetmiyor. Gereken kapsamla yeni bir anahtar oluştur: https://hadronbox.tr/panel/api-anahtarlari',
+    en: 'This API key does not have the scope this action needs. Create a key with the required scope: https://hadronbox.tr/panel/api-anahtarlari',
+  },
+  NEW_ACCOUNT_LIMIT: {
+    tr: 'Yeni hesaplar ilk günlerde daha sıkı bir sınırla çalışır. E-postanı doğrula ve biraz bekle ya da çalışan bir makineyi duraklat.',
+    en: 'New accounts run with a stricter limit during their first days. Verify your email and wait, or pause a running machine.',
+  },
+  TERMINAL_SESSION_NOT_FOUND: {
+    tr: 'Terminal oturumu bulunamadı ya da sona erdi.',
+    en: 'Terminal session not found or already ended.',
+  },
+  PLAN_LIMIT_TERMINALS: {
+    tr: 'Eşzamanlı terminal oturumu sınırına ulaştın. Açık bir oturumu kapatıp tekrar dene.',
+    en: 'You reached the concurrent terminal session limit. Close an open session and try again.',
+  },
+  TERMINAL_LIMIT_MACHINE: {
+    tr: 'Bu makinede en fazla 8 terminal oturumu açık olabilir. Birini kapatıp tekrar dene.',
+    en: 'This machine already has the maximum of 8 terminal sessions. Close one and try again.',
+  },
+  PORT_NOT_FOUND: {
+    tr: 'Önizleme portu bulunamadı ya da kaldırılmış.',
+    en: 'Preview port not found or already removed.',
+  },
+  PORT_ALREADY_EXPOSED: {
+    tr: 'Bu makinenin bu portu zaten açık. Mevcut önizleme adresini kullan: hb ports ls <makine>',
+    en: 'This port of the machine is already exposed. Use its existing preview URL: hb ports ls <machine>',
+  },
+  PORT_RESERVED: {
+    tr: 'Bu port platform tarafından ayrılmış (52, 5900-5999, 6080, 8052). Başka bir port seç.',
+    en: 'This port is reserved by the platform (52, 5900-5999, 6080, 8052). Choose another port.',
+  },
+  PLAN_LIMIT_PORTS: {
+    tr: 'Açık önizleme portu sınırına ulaştın. Kullanmadığın bir portu kapatıp tekrar dene: hb ports rm',
+    en: 'You reached the open preview port limit. Remove a port you no longer use and try again: hb ports rm',
+  },
+  FEATURE_NOT_AVAILABLE: {
+    tr: 'Bu özellik henüz kullanıma açık değil.',
+    en: 'This feature is not available yet.',
+  },
+  EDGE_UNAVAILABLE: {
+    tr: 'Terminal ve önizleme portları bu ortamda şu an kullanılamıyor. Daha sonra tekrar dene.',
+    en: 'Terminals and preview ports are not available on this deployment right now. Try again later.',
+  },
+  PREVIEW_BLOCKED: {
+    tr: 'Bu önizleme portu platform tarafından engellendi; erişim anahtarı verilemiyor.',
+    en: 'This preview port is blocked by the platform; no access token can be issued.',
+  },
+  // Per-machine auto-pause settings.
+  AUTO_PAUSE_REQUIRED: {
+    tr: 'Planında otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.',
+    en: 'Your plan does not allow turning auto-pause off. You can shorten the idle timeout with --idle-timeout.',
+  },
+  IDLE_TIMEOUT_OUT_OF_RANGE: {
+    tr: 'Boşta kalma süresi planının izin verdiği aralığın dışında.',
+    en: 'The idle timeout is outside the range your plan allows.',
+  },
+};
+
+/** IDLE_TIMEOUT_OUT_OF_RANGE with the API's `details { min, max, requested }`. */
+export const IDLE_TIMEOUT_RANGE_DETAILED: Localized = {
+  tr: 'Boşta kalma süresi {min}–{max} dakika arasında olmalı (istenen: {requested}).',
+  en: 'The idle timeout must be between {min} and {max} minutes (requested: {requested}).',
+};
+
+/**
+ * Limit errors with the uniform `details { resource, limit, used, planBased, paymentsEnabled }`.
+ * While payments are off the copy never offers an upgrade ("yakında"); platform constants never mention plans.
+ */
+export const PLAN_LIMIT_DETAILED: Localized = {
+  tr: '{label} sınırına ulaştın ({used}/{limit}).',
+  en: 'You have reached the {label} limit ({used}/{limit}).',
+};
+export const PLAN_LIMIT_TAIL_SOON: Localized = {
+  tr: 'Daha yüksek limitler ücretli planlarla yakında gelecek.',
+  en: 'Higher limits come with the paid plans soon.',
+};
+export const PLAN_LIMIT_TAIL_UPGRADE: Localized = {
+  tr: 'Daha fazlası için planını yükselt: https://hadronbox.tr/panel/planlar',
+  en: 'Upgrade your plan for more: https://hadronbox.tr/panel/planlar',
+};
+export const PLAN_LIMIT_LABELS: Readonly<Record<string, Localized>> = {
+  machines: { tr: 'Makine', en: 'machine' },
+  snapshots: { tr: 'Snapshot', en: 'snapshot' },
+  members: { tr: 'Üye', en: 'member' },
+  vcpuPerMachine: { tr: 'Makine başına vCPU', en: 'vCPU per machine' },
+  memoryMibPerMachine: { tr: 'Makine başına bellek (MiB)', en: 'memory per machine (MiB)' },
+  apiKeys: { tr: 'API anahtarı', en: 'API key' },
+  secrets: { tr: 'Secret', en: 'secret' },
+  webhooks: { tr: 'Webhook', en: 'webhook' },
+};
+
+/** PLAN_LIMIT_SIZE with the API's `details` (api-error-map.ts fills the placeholders). */
+export const PLAN_LIMIT_SIZE_DETAILED: Localized = {
+  tr: '"{size}" boyutu planına dahil değil (makine başına en fazla {maxVcpu} vCPU / {maxMemoryGib} GiB RAM). İzin verilen boyutlar: {allowed}. Daha büyük makineler ücretli dönemde açılacak.',
+  en: '"{size}" is not included in your plan (at most {maxVcpu} vCPU / {maxMemoryGib} GiB RAM per machine). Allowed sizes: {allowed}. Larger machines open with the paid period.',
 };
 
 /** Generic copy for unknown future `PLAN_LIMIT_*` codes (e.g. ports, terminals) so they still read well. */

@@ -109,6 +109,15 @@ function createServices(io: MainIO, out: Output, profileFlag: string | undefined
   };
 }
 
+async function profileLang(services: Services): Promise<Lang | undefined> {
+  try {
+    const resolved = await services.config();
+    return resolved.file.profiles[resolved.profile]?.lang;
+  } catch {
+    return undefined;
+  }
+}
+
 interface Resolution {
   readonly path: readonly CommandSpec[];
   readonly skipIndexes: ReadonlySet<number>;
@@ -155,9 +164,10 @@ function wantsJson(argv: readonly string[]): boolean {
  */
 export class Cli {
   readonly out: Output;
-  readonly lang: Lang;
   private readonly commands: readonly CommandSpec[];
   private readonly debug: boolean;
+  /** `--lang` or HADRONBOX_LANG was given: the profile's `lang` setting does not apply. */
+  private readonly langIsExplicit: boolean;
   private passthrough = false;
   private remoteStarted = false;
 
@@ -165,16 +175,22 @@ export class Cli {
     this.commands = io.commands ?? COMMANDS;
     const peek = peekOptions(io.argv, GLOBAL_OPTIONS);
     const peekLang = stringValue(peek, 'lang');
-    this.lang = (isLang(peekLang) ? peekLang : undefined) ?? envLang(io.env) ?? DEFAULT_LANG;
+    const explicitLang = (isLang(peekLang) ? peekLang : undefined) ?? envLang(io.env);
+    this.langIsExplicit = explicitLang !== undefined;
+    const initialLang = explicitLang ?? DEFAULT_LANG;
     this.debug = booleanValue(peek, 'debug') || io.env.HADRONBOX_DEBUG === '1';
     this.out = new Output({
       stdout: io.stdout,
       stderr: io.stderr,
       json: booleanValue(peek, 'json') || wantsJson(io.argv),
       debug: this.debug,
-      lang: this.lang,
+      lang: initialLang,
       color: shouldUseColor(io.env, io.stderr, booleanValue(peek, 'no-color')),
     });
+  }
+
+  get lang(): Lang {
+    return this.out.lang;
   }
 
   /** Reports any failure through the error contract and returns its exit code. Never throws. */
@@ -196,7 +212,8 @@ export class Cli {
 
   /** Runs the command line and returns the process exit code. Never throws. */
   async run(): Promise<number> {
-    const { io, out, lang } = this;
+    const { io, out } = this;
+    let lang = this.lang;
     try {
       assertNoSecretsInArgv(io.argv, GLOBAL_OPTIONS);
       assertEnvLang(io.env);
@@ -209,6 +226,16 @@ export class Cli {
       });
       const profileFlag = stringValue(args.values, 'profile');
       if (profileFlag !== undefined) assertProfileName(profileFlag);
+      const services = createServices(io, out, profileFlag, this.debug);
+      if (!this.langIsExplicit && !booleanValue(args.values, 'version')) {
+        // --lang > HADRONBOX_LANG > the profile's `lang` setting (hb config set lang) > tr. A config that cannot be
+        // read is not reported here: the command that needs it reports it (the failed read is memoized).
+        const stored = await profileLang(services);
+        if (stored !== undefined) {
+          out.setLang(stored);
+          lang = stored;
+        }
+      }
       const helpCtx = { out, lang, registry: this.commands };
 
       if (booleanValue(args.values, 'version')) {
@@ -236,7 +263,7 @@ export class Cli {
         out,
         lang,
         env: io.env,
-        services: createServices(io, out, profileFlag, this.debug),
+        services,
         interactive,
         registry: this.commands,
         stdinIsTTY: io.stdinIsTTY === true,
