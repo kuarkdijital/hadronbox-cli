@@ -123,7 +123,7 @@ describe('preflight', () => {
 
 describe('exec/sh exit code 125', () => {
   const remote = (behaviour: 'auth' | 'interrupt' | 'remote'): CommandSpec => ({
-    name: 'exec',
+    name: 'rexec',
     summary: { tr: 'Çalıştır', en: 'Run' },
     usage: 'exec <ad> -- <komut…>',
     examples: ['hb exec box -- ls'],
@@ -136,7 +136,7 @@ describe('exec/sh exit code 125', () => {
   });
 
   it('a CLI failure before the remote start exits 125 and keeps code + class', async () => {
-    const r = await runCli(['exec', 'box', '--json', '--', 'ls'], { commands: [...COMMANDS, remote('auth')] });
+    const r = await runCli(['rexec', 'box', '--json', '--', 'ls'], { commands: [...COMMANDS, remote('auth')] });
     expect(r.code).toBe(125);
     expect(JSON.parse(r.stdout)).toMatchObject({
       error: { code: 'AUTH_REQUIRED', details: { cliExitCode: 3 } },
@@ -145,8 +145,8 @@ describe('exec/sh exit code 125', () => {
   });
 
   it('Ctrl+C before the remote start stays 130; a remote code passes through', async () => {
-    expect((await runCli(['exec', 'box'], { commands: [...COMMANDS, remote('interrupt')] })).code).toBe(130);
-    const passed = await runCli(['exec', 'box'], { commands: [...COMMANDS, remote('remote')] });
+    expect((await runCli(['rexec', 'box'], { commands: [...COMMANDS, remote('interrupt')] })).code).toBe(130);
+    const passed = await runCli(['rexec', 'box'], { commands: [...COMMANDS, remote('remote')] });
     expect(passed).toEqual({ code: 3, stdout: '', stderr: '' });
   });
 

@@ -89,8 +89,8 @@ export const EXIT_CODE_TABLE: readonly ExitCodeRow[] = [
     code: 130,
     name: 'INTERRUPTED',
     description: {
-      tr: 'Kullanıcı iptal etti (Ctrl+C / SIGINT; uzak komut çalışırken sinyal uzak sürece iletilir)',
-      en: 'Interrupted by the user (Ctrl+C / SIGINT; while a remote command runs the signal goes to it)',
+      tr: 'Kullanıcı iptal etti (Ctrl+C / SIGINT; çalışan uzak komut makinede sürebilir)',
+      en: 'Interrupted by the user (Ctrl+C / SIGINT; a running remote command may continue in the machine)',
     },
   },
 ];

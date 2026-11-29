@@ -398,6 +398,99 @@ describe('hb machines', () => {
     expect(full.stderr).toBe('hata: Makine kotan doldu. Daha fazlası için Pro’ya yükselt.\nkod: PLAN_LIMIT_MACHINES\n');
   });
 
+  it('limit errors read the uniform details — "yakında" while payments are off, plans link when on', async () => {
+    await startApi({ quotaFullDetailed: { paymentsEnabled: false } });
+    const off = keep(await withKey(['create', 'web']));
+    expect(off.code).toBe(5);
+    expect(off.stderr).toBe(
+      'hata: Makine sınırına ulaştın (2/2). Daha yüksek limitler ücretli planlarla yakında gelecek.\nkod: PLAN_LIMIT_MACHINES\n',
+    );
+    expect(off.stderr).not.toMatch(/yükselt|panel\/planlar/);
+    await startApi({ quotaFullDetailed: { paymentsEnabled: true } });
+    const on = keep(await withKey(['create', 'web', '--lang', 'en']));
+    expect(on.stderr).toContain(
+      'You have reached the machine limit (2/2). Upgrade your plan for more: https://hadronbox.tr/panel/planlar',
+    );
+  });
+
+  it('create --idle-timeout sends idleTimeoutMinutes; a bad value fails locally', async () => {
+    await startApi();
+    expect(keep(await withKey(['create', 'web', '--idle-timeout', '10'])).code).toBe(0);
+    expect(api.requests.at(-1)?.body).toEqual({ name: 'web', idleTimeoutMinutes: 10 });
+    for (const bad of ['0', 'abc', '1441', '-3']) {
+      const r = keep(await withKey(['create', 'api', `--idle-timeout=${bad}`]));
+      expect(r.code, bad).toBe(2);
+      expect(r.stderr).toContain('kod: INVALID_OPTION_VALUE');
+    }
+  });
+
+  it('set changes the idle timeout / auto-pause with PATCH; free beta refusals are mapped', async () => {
+    await startApi();
+    api.machines.push(fakeMachine({ name: 'web' }));
+    const r = keep(await withKey(['machines', 'set', 'web', '--idle-timeout', '10']));
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('Makine ayarlandı: web (otomatik duraklatma: 10 dk boşta kalınca)\n');
+    expect(api.paths().at(-1)).toMatch(/^PATCH \/sandboxes\/sbx_/);
+    expect(api.requests.at(-1)?.body).toEqual({ idleTimeoutMinutes: 10 });
+
+    const off = keep(await withKey(['set', 'web', '--no-auto-pause']));
+    expect(off.code).toBe(5);
+    expect(off.stderr).toBe(
+      'hata: Planında otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.\nkod: AUTO_PAUSE_REQUIRED\n',
+    );
+    const range = keep(await withKey(['set', 'web', '--idle-timeout', '30', '--lang', 'en']));
+    expect(range.code).toBe(2);
+    expect(range.stderr).toContain('The idle timeout must be between 5 and 15 minutes (requested: 30).');
+
+    expect(keep(await withKey(['set', 'web'])).stderr).toContain('kod: MISSING_ARGUMENT');
+    expect(keep(await withKey(['set', 'web', '--auto-pause', '--no-auto-pause'])).stderr).toContain(
+      'kod: CONFLICTING_OPTIONS',
+    );
+    const on = JSON.parse(keep(await withKey(['set', 'web', '--auto-pause', '--json'])).stdout) as Record<
+      string,
+      unknown
+    >;
+    expect(on).toMatchObject({ name: 'web', autoPause: true, idleTimeoutMinutes: 10 });
+  });
+
+  it('set --no-auto-pause on a plan that allows it', async () => {
+    await startApi({ autoPauseOptional: true });
+    api.machines.push(fakeMachine({ name: 'web' }));
+    const r = keep(await withKey(['set', 'web', '--no-auto-pause', '--lang', 'en']));
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('Machine updated: web (auto-pause: off)\n');
+  });
+
+  it('create --size above the plan → exit 5 with the allowed sizes', async () => {
+    await startApi({ sizeLimits: { maxVcpu: 2, maxMemoryMib: 4096 } });
+    const tr = keep(await withKey(['create', 'web', '--size', 'medium']));
+    expect(tr.code).toBe(5);
+    expect(tr.stdout).toBe('');
+    expect(tr.stderr).toBe(
+      'hata: "medium" boyutu planına dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small. Daha büyük makineler ücretli dönemde açılacak.\nkod: PLAN_LIMIT_SIZE\n',
+    );
+    const en = keep(await withKey(['create', 'web', '--size', 'large', '--lang', 'en']));
+    expect(en.code).toBe(5);
+    expect(en.stderr).toContain(
+      '"large" is not included in your plan (at most 2 vCPU / 4 GiB RAM per machine). Allowed sizes: small.',
+    );
+    expect(en.stderr).not.toMatch(/upgrade|Pro/i);
+    const json = keep(await withKey(['create', 'web', '--size', 'large', '--json']));
+    expect(JSON.parse(json.stdout || json.stderr)).toMatchObject({ error: { code: 'PLAN_LIMIT_SIZE' } });
+    const ok = keep(await withKey(['create', 'web', '--size', 'small']));
+    expect(ok.code).toBe(0);
+    expect(keep(await withKey(['create', 'api'])).code).toBe(0);
+    expect(api.requests.at(-1)?.body).toEqual({ name: 'api' });
+  });
+
+  it('create --help documents the sizes, the small default and the plan gate', async () => {
+    const help = keep(await withKey(['machines', 'create', '--help']));
+    expect(help.stdout).toContain('small 2 vCPU/4 GiB (varsayılan)');
+    expect(help.stdout).toContain('Planın vCPU/RAM sınırını aşan boyut reddedilir');
+    const en = keep(await withKey(['machines', 'create', '--help', '--lang', 'en']));
+    expect(en.stdout).toContain('small 2 vCPU/4 GiB (default)');
+  });
+
   it('pause / resume / stop --hard by name call the POST routes with the encoded id', async () => {
     await startApi();
     const machine = fakeMachine({ name: 'web' });

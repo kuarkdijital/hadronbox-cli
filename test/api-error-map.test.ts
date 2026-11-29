@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { exitCodeForStatus, mapApiError, parseApiErrorBody, parseRetryAfter } from '../src/errors/api-error-map';
+import {
+  exitCodeForStatus,
+  idleTimeoutRangeMessage,
+  mapApiError,
+  parseApiErrorBody,
+  parseRetryAfter,
+  planLimitMessage,
+} from '../src/errors/api-error-map';
 import { ExitCode } from '../src/errors/exit-codes';
 import { TEST_KEY } from './helpers';
 
@@ -14,8 +21,10 @@ describe('mapApiError', () => {
   it.each([
     [400, 'VALIDATION', ExitCode.USAGE],
     [401, 'INVALID_API_KEY', ExitCode.AUTH],
+    [401, 'UNAUTHENTICATED', ExitCode.AUTH],
     [403, 'SESSION_REQUIRED', ExitCode.AUTH],
     [403, 'EMAIL_NOT_VERIFIED', ExitCode.AUTH],
+    [403, 'ORG_REQUIRES_TWO_FACTOR', ExitCode.AUTH],
     [403, 'FORBIDDEN_ROLE', ExitCode.AUTH],
     [402, 'PLAN_LIMIT_MACHINES', ExitCode.PLAN_LIMIT],
     [402, 'PLAN_UPGRADE_REQUIRED', ExitCode.PLAN_LIMIT],
@@ -50,10 +59,37 @@ describe('mapApiError', () => {
   });
 
   it('future PLAN_LIMIT_* codes get generic plan copy and exit 5', () => {
-    const error = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_PORTS') });
-    expect(error.code).toBe('PLAN_LIMIT_PORTS');
+    const error = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_FUTURE_THING') });
+    expect(error.code).toBe('PLAN_LIMIT_FUTURE_THING');
     expect(error.exitCode).toBe(ExitCode.PLAN_LIMIT);
     expect(error.messageIn('tr')).toContain('Planının sınırına ulaştın');
+  });
+
+  it('PLAN_LIMIT_SIZE: allowed sizes from details, TR/EN, exit 5; plain copy without/with bad details', () => {
+    const details = {
+      size: 'large',
+      vcpu: 8,
+      memoryMib: 16384,
+      maxVcpu: 2,
+      maxMemoryMib: 4096,
+      allowedSizes: ['small'],
+    };
+    const error = mapApiError({ status: 402, body: { ...body(402, 'PLAN_LIMIT_SIZE'), details } });
+    expect(error.code).toBe('PLAN_LIMIT_SIZE');
+    expect(error.exitCode).toBe(ExitCode.PLAN_LIMIT);
+    expect(error.messageIn('tr')).toBe(
+      '"large" boyutu planına dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small. Daha büyük makineler ücretli dönemde açılacak.',
+    );
+    expect(error.messageIn('en')).toContain('Allowed sizes: small.');
+    expect(error.details).toMatchObject({ apiDetails: details });
+    const plain = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_SIZE') });
+    expect(plain.messageIn('tr')).toContain('Daha küçük bir --size seç');
+    expect(plain.messageIn('en')).not.toMatch(/upgrade|Pro/i);
+    const hostile = mapApiError({
+      status: 402,
+      body: { ...body(402, 'PLAN_LIMIT_SIZE'), details: { ...details, size: 'Large‮; rm -rf' } },
+    });
+    expect(hostile.messageIn('tr')).toBe(plain.messageIn('tr'));
   });
 
   it('unknown codes show the sanitized server message and never leak a key', () => {
@@ -75,6 +111,25 @@ describe('mapApiError', () => {
     const error = mapApiError({ status, body: '<html>bad gateway</html>' });
     expect(error.code).toBe('SERVICE_UNAVAILABLE');
     expect(error.exitCode).toBe(ExitCode.NETWORK);
+  });
+
+  it('HOST_CAPACITY_EXHAUSTED → retryable message with the wait, MACHINE_IMAGE_UNAVAILABLE → image message', () => {
+    const full = mapApiError({ status: 503, body: body(503, 'HOST_CAPACITY_EXHAUSTED'), retryAfter: '30' });
+    expect(full.code).toBe('HOST_CAPACITY_EXHAUSTED');
+    expect(full.messageIn('en')).toContain('in 30 s');
+    expect(mapApiError({ status: 503, body: body(503, 'HOST_CAPACITY_EXHAUSTED') }).messageIn('en')).toContain('in 30 s');
+    const image = mapApiError({ status: 503, body: body(503, 'MACHINE_IMAGE_UNAVAILABLE') });
+    expect(image.code).toBe('MACHINE_IMAGE_UNAVAILABLE');
+    expect(image.messageIn('en')).toContain('image is not available');
+  });
+
+  it('SANDBOX_HOST_UNAVAILABLE (503 + Retry-After) → host-specific message, exit 7', () => {
+    const error = mapApiError({ status: 503, body: body(503, 'SANDBOX_HOST_UNAVAILABLE'), retryAfter: '5' });
+    expect(error.code).toBe('SANDBOX_HOST_UNAVAILABLE');
+    expect(error.exitCode).toBe(ExitCode.NETWORK);
+    expect(error.messageIn('tr')).toBe('Makinenin sunucusu şu an yanıt vermiyor. 5 sn sonra tekrar dene.');
+    expect(error.details).toMatchObject({ retryAfterSeconds: 5, apiCode: 'SANDBOX_HOST_UNAVAILABLE' });
+    expect(mapApiError({ status: 503, body: body(503, 'SANDBOX_HOST_UNAVAILABLE') }).messageIn('en')).toContain('in 5 s');
   });
 
   it('AUTH_BUSY (503 from login queue) → SERVICE_UNAVAILABLE', () => {
@@ -111,5 +166,56 @@ describe('helpers', () => {
     expect(parseRetryAfter(new Date(10_000).toUTCString(), 0)).toBe(10);
     expect(parseRetryAfter('soon')).toBeUndefined();
     expect(parseRetryAfter(null)).toBeUndefined();
+  });
+});
+
+describe('uniform limit details', () => {
+  const details = { resource: 'snapshots', limit: 5, used: 5, planBased: true, paymentsEnabled: false };
+
+  it('plan limit: "yakında" tail while payments are off, link when on, none for platform constants', () => {
+    expect(planLimitMessage(details)).toEqual({
+      tr: 'Snapshot sınırına ulaştın (5/5). Daha yüksek limitler ücretli planlarla yakında gelecek.',
+      en: 'You have reached the snapshot limit (5/5). Higher limits come with the paid plans soon.',
+    });
+    expect(planLimitMessage({ ...details, paymentsEnabled: true })?.tr).toContain('https://hadronbox.tr/panel/planlar');
+    expect(planLimitMessage({ ...details, resource: 'secrets', planBased: false })).toEqual({
+      tr: 'Secret sınırına ulaştın (5/5).',
+      en: 'You have reached the secret limit (5/5).',
+    });
+  });
+
+  it('malformed details fall back (null)', () => {
+    for (const bad of [
+      undefined,
+      'x',
+      { ...details, resource: 'unknown' },
+      { ...details, limit: -1 },
+      { ...details, used: 1.5 },
+      { ...details, planBased: 'yes' },
+      { ...details, paymentsEnabled: null },
+    ]) {
+      expect(planLimitMessage(bad as never)).toBeNull();
+    }
+    expect(idleTimeoutRangeMessage({ min: 5, max: 'x', requested: 3 })).toBeNull();
+    expect(idleTimeoutRangeMessage(undefined)).toBeNull();
+  });
+
+  it('mapApiError: PLAN_UPGRADE_REQUIRED with member details, AUTO_PAUSE_REQUIRED → exit PLAN_LIMIT', () => {
+    const members = mapApiError({
+      status: 402,
+      body: { ...body(402, 'PLAN_UPGRADE_REQUIRED'), details: { ...details, resource: 'members', limit: 1, used: 1 } },
+    });
+    expect(members.exitCode).toBe(ExitCode.PLAN_LIMIT);
+    expect(members.localized.tr).toBe(
+      'Üye sınırına ulaştın (1/1). Daha yüksek limitler ücretli planlarla yakında gelecek.',
+    );
+    const autoPause = mapApiError({ status: 403, body: body(403, 'AUTO_PAUSE_REQUIRED') });
+    expect(autoPause.exitCode).toBe(ExitCode.PLAN_LIMIT);
+    const range = mapApiError({
+      status: 400,
+      body: { ...body(400, 'IDLE_TIMEOUT_OUT_OF_RANGE'), details: { min: 5, max: 15, requested: 20 } },
+    });
+    expect(range.exitCode).toBe(ExitCode.USAGE);
+    expect(range.localized.tr).toBe('Boşta kalma süresi 5–15 dakika arasında olmalı (istenen: 20).');
   });
 });

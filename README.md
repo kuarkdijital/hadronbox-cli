@@ -39,7 +39,7 @@ yapılmaz. `HADRONBOX_API_KEY` bu kontrolün dışındadır.
 
 Login profilin API adresini kendiliğinden değiştirmez. `HADRONBOX_API_URL` profilin adresinden farklıysa bir uyarı
 verir. Terminalde açık onay ("bundan sonra bu adresi kullansın mı? (e/H)") verirsen adres profile yazılır.
-Etkileşimsiz modda adres hiçbir zaman yazılmaz; kalıcı ayar için ileride `hb config set api-url` gelecek. Config
+Etkileşimsiz modda adres hiçbir zaman yazılmaz; kalıcı ayar için `hb config set apiUrl <adres>` kullan (aşağıda "Ayarlar"). Config
 yazılamazsa login geri alınır ve önceki anahtar yerine konur. API anahtarını panelden oluşturursun:
 https://hadronbox.tr/panel/api-anahtarlari. Tarayıcıyla giriş (cihaz akışı) sonraki bir sürümde gelecek.
 
@@ -60,21 +60,18 @@ kullanıcı adı ve parola da hata mesajlarında `***@` olarak gizlenir.
 
 ## Makineler
 
-> **Beta notu:** Makine oluşturma beta açılışıyla çalışır. O zamana kadar `hb machines create` hesabında yalnız
-> makine kaydını oluşturur; makine henüz açılmaz ve içinde komut çalıştırılamaz. Diğer komutlar (`ls`, `status`,
-> `pause`, `resume`, `rm`) bu kayıtlar üzerinde çalışır.
-
 ```sh
 hb machines ls [--status running]         # tablo + kota; kısa yol: hb ls
-hb machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--no-auto-pause]
+hb machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--idle-timeout <dakika>] [--no-auto-pause]
 hb machines status <ad>                   # durum, kaynaklar, boşta kalma, otomatik duraklatma
+hb machines set <ad> [--idle-timeout <dakika>] [--auto-pause | --no-auto-pause]
 hb machines pause <ad> [--hard [--yes]]   # takma ad: stop; --hard kalıcı durdurur (onay ister)
 hb machines resume <ad>                   # takma ad: start; yalnız duraklatılmış (paused) makine
 hb machines rm <ad> [--yes]               # takma ad: delete
 ```
 
 - `machines` yerine `machine` veya `m` yazabilirsin. Alt komutlar üst düzeyde de çalışır: `hb ls`, `hb create`,
-  `hb status`, `hb pause`, `hb resume`, `hb rm`.
+  `hb status`, `hb set`, `hb pause`, `hb resume`, `hb rm`.
 - `<ad>` bir makine adı ya da `sbx_…` kimliğidir. Ad bulunamazsa `kod: MACHINE_NOT_FOUND` (çıkış 4) döner. Aynı adda
   birden çok makine varsa CLI tahmin yürütmez: kimlikleri listeler ve `kod: AMBIGUOUS_MACHINE` (çıkış 2) döner.
   Ad API yoluna her zaman kodlanmış tek bir parça olarak girer.
@@ -88,8 +85,74 @@ hb machines rm <ad> [--yes]               # takma ad: delete
   "hayır" denirse çıkış 0 olur. Durdurulan (`stopped`) makine yeniden başlatılamaz, yalnız silinebilir; `resume`
   bunu açıkça söyler (`kod: INVALID_STATE`, çıkış 6). Düz `pause` / `stop` onay istemez, makine `resume` ile devam
   eder.
-- `--json`: `ls` → `{ "machines": [...], "quota": { "used", "limit" } }`; `create`, `pause`, `resume`, `rm` → API'nin
+- Boşta durdurma: `--idle-timeout <dakika>` makinenin kendi boşta kalma süresidir; 5 ile planın süresi
+  arasında olmalı (ücretsiz beta: en fazla 15). Dışında kalırsa `kod: IDLE_TIMEOUT_OUT_OF_RANGE` (çıkış 2) izin
+  verilen aralıkla döner. `--no-auto-pause` yalnız planı izin veriyorsa çalışır; ücretsiz betada
+  `kod: AUTO_PAUSE_REQUIRED` (çıkış 5) döner. En uzun kesintisiz çalışma sınırı (ücretsiz: 6 saat) otomatik duraklatma
+  kapalıyken de geçerlidir. Duraklatılmış makinenin nedeni `status` çıktısında görünür (elle, boşta, süre sınırı,
+  hesap askıda).
+- Limit hataları (çıkış 5) kullanılan / sınır sayısını gösterir (`Makine sınırına ulaştın (2/2).`). Ödemeler kapalıyken
+  yükseltme bağlantısı verilmez; daha yüksek limitlerin ücretli planlarla "yakında" geleceği söylenir.
+- `--json`: `ls` → `{ "machines": [...], "quota": { "used", "limit" } }`; `create`, `set`, `pause`, `resume`, `rm` → API'nin
   makine nesnesi; `status` → makine nesnesi + `envKeys`, `idleMinutes`, `autoPauseInMinutes`.
+
+## Komut çalıştırma (`hb exec`)
+
+```sh
+hb exec <ad> [--timeout <sn>] -- <komut> [argüman...]
+hb exec web -- ls -la
+hb exec web --timeout 60 -- "npm test | tail -20"
+```
+
+- `--` sonrası makinede çalışır; çıktı akıtılır (stdout → stdout, stderr → stderr) ve CLI komutun çıkış koduyla
+  biter. Tek argüman kabuk satırı sayılır (boru, `&&` çalışır); birden çok argüman tırnaklanarak olduğu gibi iletilir.
+  stdin iletilmez; komut en çok 4000 karakter olabilir.
+- `--timeout <sn>` (1–3600) komutu makinede sonlandırır; CLI bunu 125 + `reason: timeout` ile bildirir.
+- API anahtarının `machines:exec` kapsamı gerekir. Yoğun sunucuda `SANDBOX_HOST_BUSY` gelirse bir süre sonra tekrar dene.
+
+## Önizleme portları (`hb ports`)
+
+```sh
+hb ports ls <ad>                      # açık portlar: port, erişim, etiket, adres
+hb ports expose <ad> <port> [--label <metin>]   # özel önizleme adresi açar, adresi yazar
+hb ports rm <ad> <port>               # adresi hemen kapatır
+hb ports token <ad> <port> [--ttl <sn>]         # özel port için erişim anahtarı (60–86400 sn)
+```
+
+- Adres `https://<port>-<rastgele>.hbox.tr` biçimindedir ve özeldir: tarayıcıda panel girişiyle, betikte
+  `X-Hadronbox-Preview-Token` başlığıyla (`hb ports token`) açılır. Anahtar stdout'a, geçerlilik süresi stderr'e yazılır.
+- `expose` ve `token` için `machines:manage` kapsamı gerekir. Ayrılmış portlar (52, 5900–5999, 6080, 8052)
+  `PORT_RESERVED`, plan sınırı `PLAN_LIMIT_PORTS`, zaten açık port `PORT_ALREADY_EXPOSED` döner.
+
+## Ayarlar (`hb config`)
+
+```bash
+hb config get                      # tüm ayarlar ve kaynakları
+hb config get apiUrl               # yalnız değer (betikler için)
+hb config set apiUrl https://api.hadronbox.tr
+hb config set lang en              # mesaj dili: tr | en
+hb config set profile dev          # etkin profil
+hb config set apiUrl http://127.0.0.1:3000 --profile dev
+hb config unset lang               # varsayılana dön
+```
+
+| Ayar      | Kapsam     | Geçerli değer                                              | Öncelik (yüksekten düşüğe)                                  |
+| --------- | ---------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| `apiUrl`  | profil     | `https://…` (`http://` yalnız localhost); kimlik, sorgu, parça yok | `HADRONBOX_API_URL` > `config.json` > `https://api.hadronbox.tr` |
+| `lang`    | profil     | `tr`, `en`                                                 | `--lang` > `HADRONBOX_LANG` > `config.json` > `tr`          |
+| `profile` | genel      | profil adı (`[a-z0-9][a-z0-9_-]{0,31}`)                    | `--profile` > `HADRONBOX_PROFILE` > `config.json` > `default` |
+
+- `get` komutun şu an kullanacağı değeri yazar; `--json` `{ key, value, source, stored }` verir (`source`: `flag`, `env`,
+  `profile`, `default`). `apiUrl` ve `lang` için `--profile` ile başka bir profil seçilir.
+- `set` değeri önce doğrular (geçersizse çıkış 2, dosya değişmez), sonra `config.json`'a **atomik** ve **0600** izinle
+  yazar (geçici dosya, fsync, rename). Başkasına ait dizin/dosya veya sembolik bağ reddedilir (`INSECURE_PATH`);
+  bozuk dosya `CONFIG_INVALID` (çıkış 1) verir ve değiştirilmez. `apiUrl` yazımı adres sapıtmasını önleyen
+  `credentialOrigin` bağını **değiştirmez**: adres başka bir origin'e çevrilirse kayıtlı anahtar o adrese gönderilmez
+  (uyarı verilir, anahtarı yeniden kaydetmek için `hb login`).
+- `unset` ayarı dosyadan siler. API anahtarı bu komutla okunamaz veya yazılamaz (`hb login`, `hb logout`).
+- İlgili ortam değişkeni tanımlıysa `set` uyarı verir: o çalıştırmada değişken önce gelir.
+- `lang` ayarı komut mesajlarına uygulanır; `--lang` veya `HADRONBOX_LANG` verilmişse onlar kazanır. Config okunamıyorsa
+  (bozuk dosya) bu ayar sessizce atlanır, hatayı ayarı kullanan komut bildirir.
 
 ## Ortam değişkenleri
 
@@ -114,7 +177,8 @@ arkasındaysan Node.js 24+ ile `NODE_USE_ENV_PROXY=1` tanımla. Aksi halde bağl
 | Linux, macOS | `$XDG_CONFIG_HOME/hadronbox`, tanımlı değilse `~/.config/hadronbox` |
 | Windows      | `%APPDATA%\hadronbox`                                               |
 
-- `config.json`: gizli olmayan ayarlar: `{ "version": 1, "activeProfile": "…", "profiles": { "<ad>": { "apiUrl" } } }`.
+- `config.json`: gizli olmayan ayarlar: `{ "version": 1, "activeProfile": "…", "profiles": { "<ad>": { "apiUrl", "lang", "credentialOrigin" } } }`.
+  `hb config` ile düzenlenir; `credentialOrigin` yalnız `hb login` tarafından yazılır.
   Kimlik bilgisi bu dosyada durmaz.
 - `credentials.json`: yalnız anahtar zinciri kullanılamadığında yazılır. Dizin `0700`, dosya `0600` olur. Dosya
   atomik olarak yazılır (geçici dosya, fsync, rename, dizin fsync). İki CLI süreci aynı anda yazarsa son yazan
@@ -173,17 +237,17 @@ Anahtar zinciri:
 | 6   | INVALID_STATE      | 409, `INVALID_STATE`, `NAME_TAKEN`                                                                                                                             |
 | 7   | NETWORK            | Bağlantı hatası, zaman aşımı, 408, 429 (`RATE_LIMITED`), 502/503/504 (`SERVICE_UNAVAILABLE`)                                                                   |
 | 8   | CLI_UPGRADE        | 426 / `CLI_UPGRADE_REQUIRED`: bu CLI sürümü artık desteklenmiyor (`npx hadronbox@latest`)                                                                      |
-| 125 | REMOTE_NOT_STARTED | Yalnız `exec` / `sh`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                     |
-| 130 | INTERRUPTED        | Ctrl+C / SIGINT (uzak komut çalışırken sinyal uzak sürece iletilir)                                                                                            |
+| 125 | REMOTE_NOT_STARTED | Yalnız `exec` (ve ileride `sh`): CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                     |
+| 130 | INTERRUPTED        | Ctrl+C / SIGINT                                                                                                                                                |
 
 Eşleme kuralı: önce API kodu belirleyicidir (`PLAN_LIMIT_*` her zaman 5 döner), API kodu yoksa HTTP durumu
 kullanılır. Bu değerler herkese açık bir sözleşmedir. Mevcut kodların numarası hiçbir zaman değiştirilmez
 ve yeniden kullanılmaz. Yeni kodlar 9 ile 124 arasından seçilir.
 
-### Uzak komut çıkış kodları (`exec`, `sh`)
+### Uzak komut çıkış kodları (`exec`)
 
-`exec` ve `sh` komutları bu sürümde yok, sonraki bir sürümde gelecek. Aşağıdaki kurallar o komutlar için şimdiden
-sabittir; betiklerini bunlara göre yazabilirsin.
+`sh` komutu bu sürümde yok, sonraki bir sürümde gelecek; kurallar `exec` için bugün geçerlidir ve `sh` için de aynı
+kalacaktır.
 
 - Uzak komut bitince CLI onun çıkış kodunu (0–255) olduğu gibi döndürür. Süreç bir sinyalle ölürse
   `128 + sinyal numarası` döner (örneğin SIGKILL için 137).
@@ -191,12 +255,12 @@ sabittir; betiklerini bunlara göre yazabilirsin.
   değişmez. `--json` çıktısındaki `error.details` alanları:
   - `cliExitCode`: hatanın normal tablodaki sınıfı (ör. kota için 5);
   - `remoteStarted`: uzak komut başlamış mıydı;
-  - `reason`: `not_started` (makine bulunamadı, kota, giriş yok, ağ…), `session_lost` (oturum başladıktan sonra
-    bağlantı koptu; `sh`) ya da `timeout` (`exec --timeout` aşıldı; `code: TIMEOUT`).
-- Ctrl+C uzak komut başlamadan önce 130 döner. Uzak komut çalışırken sinyal uzak sürece iletilir ve uzak sürecin kodu
-  döner.
+  - `reason`: `not_started` (makine bulunamadı, kota, giriş yok, ağ…), `session_lost` (komut başladıktan sonra
+    çıktı akışı koptu) ya da `timeout` (`exec --timeout` aşıldı; `code: TIMEOUT`).
+- Ctrl+C 130 döner. API'de çalışan bir komutu sonlandıran bir uç nokta yok: CLI çıktıyı izlemeyi bırakır, komut
+  makinede çalışmayı sürdürebilir (`--timeout` ile süre sınırı koy).
 - Otomasyon için `--json` kullan. Bir CLI hatası her zaman `"error"` alanı olan tek bir belge üretir. `exec --json`
-  olay akışında uzak komutun bitişi ayrı bir `exit` olayıdır.
+  başarıda `{ "executionId", "exitCode", "stdout", "stderr" }` belgesini yazar (komut bitince, akış olarak değil).
 - Uygulama: `remoteExitCode()` (`src/errors/exit-codes.ts`), `toRemoteSetupError()` (`src/errors/cli-error.ts`).
   Bir komut bu davranışı `CommandSpec.passthroughExit: true` ile alır ve uzak süreç çalışmaya başladığında
   `ctx.markRemoteStarted()` çağırır.
