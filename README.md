@@ -44,7 +44,7 @@ yazılamazsa login geri alınır ve önceki anahtar yerine konur. API anahtarın
 https://hadronbox.tr/panel/api-anahtarlari. Tarayıcıyla giriş (cihaz akışı) sonraki bir sürümde gelecek.
 
 `hb logout` profilin kayıtlı anahtarını yerelden siler (anahtar zinciri ve dosya). Panelden oluşturulmuş anahtar
-sunucuda geçerli kalır; iptal etmek için paneli kullan. `hb whoami` e-posta, organizasyon, plan, makine kotası,
+sunucuda geçerli kalır; iptal etmek için paneli kullan. `hb whoami` e-posta, organizasyon, paket, makine kotası,
 anahtarın adını ve anahtarın nereden geldiğini gösterir.
 
 Komutlar kimlik bilgisini şu sırayla arar:
@@ -62,7 +62,7 @@ kullanıcı adı ve parola da hata mesajlarında `***@` olarak gizlenir.
 
 ```sh
 hb machines ls [--status running]         # tablo + kota; kısa yol: hb ls
-hb machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--idle-timeout <dakika>] [--no-auto-pause]
+hb machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad>] [--idle-timeout <dakika>] [--no-auto-pause]
 hb machines status <ad>                   # durum, kaynaklar, boşta kalma, otomatik duraklatma
 hb machines set <ad> [--idle-timeout <dakika>] [--auto-pause | --no-auto-pause]
 hb machines pause <ad> [--hard [--yes]]   # takma ad: stop; --hard kalıcı durdurur (onay ister)
@@ -85,14 +85,14 @@ hb machines rm <ad> [--yes]               # takma ad: delete
   "hayır" denirse çıkış 0 olur. Durdurulan (`stopped`) makine yeniden başlatılamaz, yalnız silinebilir; `resume`
   bunu açıkça söyler (`kod: INVALID_STATE`, çıkış 6). Düz `pause` / `stop` onay istemez, makine `resume` ile devam
   eder.
-- Boşta durdurma: `--idle-timeout <dakika>` makinenin kendi boşta kalma süresidir; 5 ile planın süresi
-  arasında olmalı (ücretsiz beta: en fazla 15). Dışında kalırsa `kod: IDLE_TIMEOUT_OUT_OF_RANGE` (çıkış 2) izin
-  verilen aralıkla döner. `--no-auto-pause` yalnız planı izin veriyorsa çalışır; ücretsiz betada
-  `kod: AUTO_PAUSE_REQUIRED` (çıkış 5) döner. En uzun kesintisiz çalışma sınırı (ücretsiz: 6 saat) otomatik duraklatma
+- Boşta durdurma: `--idle-timeout <dakika>` makinenin kendi boşta kalma süresidir; 5 ile paketin süresi
+  arasında olmalı (beta paketi: en fazla 15). Dışında kalırsa `kod: IDLE_TIMEOUT_OUT_OF_RANGE` (çıkış 2) izin
+  verilen aralıkla döner. `--no-auto-pause` yalnız paket izin veriyorsa çalışır; beta paketinde
+  `kod: AUTO_PAUSE_REQUIRED` (çıkış 5) döner. En uzun kesintisiz çalışma sınırı (beta paketi: 6 saat) otomatik duraklatma
   kapalıyken de geçerlidir. Duraklatılmış makinenin nedeni `status` çıktısında görünür (elle, boşta, süre sınırı,
   hesap askıda).
 - Limit hataları (çıkış 5) kullanılan / sınır sayısını gösterir (`Makine sınırına ulaştın (2/2).`). Ödemeler kapalıyken
-  yükseltme bağlantısı verilmez; daha yüksek limitlerin ücretli planlarla "yakında" geleceği söylenir.
+  satın alma bağlantısı verilmez; daha yüksek limitlerin ücretli paketler açıldığında geleceği söylenir.
 - `--json`: `ls` → `{ "machines": [...], "quota": { "used", "limit" } }`; `create`, `set`, `pause`, `resume`, `rm` → API'nin
   makine nesnesi; `status` → makine nesnesi + `envKeys`, `idleMinutes`, `autoPauseInMinutes`.
 
@@ -110,6 +110,18 @@ hb exec web --timeout 60 -- "npm test | tail -20"
 - `--timeout <sn>` (1–3600) komutu makinede sonlandırır; CLI bunu 125 + `reason: timeout` ile bildirir.
 - API anahtarının `machines:exec` kapsamı gerekir. Yoğun sunucuda `SANDBOX_HOST_BUSY` gelirse bir süre sonra tekrar dene.
 
+## Bakiye (`hb credits`, sonraki sürüm)
+
+Bu komut CLI'ın sonraki sürümüyle gelir; şu an yayındaki sürümde yok. Bakiyeni şimdilik panelden görürsün: https://hadronbox.tr/panel/bakiye
+
+```sh
+hb credits                  # bakiye, durum, saatlik harcama, tahmini kalan süre, yakında dolacak paketler
+hb credits ledger [--limit <n>]   # bakiye hareketleri, en yeni önce (1–100, varsayılan 20)
+```
+
+- `hb balance`, `hb credits` ile aynıdır; `--json` API nesnesini olduğu gibi yazar (tutarlar kuruş).
+- Bakiye yaptırımı şu an kapalıdır: bakiye bitse de makineler duraklatılmaz. Açıldığında bakiye bitince çalışan makineler duraklatılır ve yeni makine açılamaz (`CREDIT_INSUFFICIENT`, çıkış kodu 5).
+
 ## Önizleme portları (`hb ports`)
 
 ```sh
@@ -123,6 +135,35 @@ hb ports token <ad> <port> [--ttl <sn>]         # özel port için erişim anaht
   `X-Hadronbox-Preview-Token` başlığıyla (`hb ports token`) açılır. Anahtar stdout'a, geçerlilik süresi stderr'e yazılır.
 - `expose` ve `token` için `machines:manage` kapsamı gerekir. Ayrılmış portlar (52, 5900–5999, 6080, 8052)
   `PORT_RESERVED`, plan sınırı `PLAN_LIMIT_PORTS`, zaten açık port `PORT_ALREADY_EXPOSED` döner.
+
+## Snapshot'lar (`hb snapshots`, sonraki sürüm)
+
+```sh
+hb snapshots ls                                   # ad, durum, boyut, kaynak makine
+hb snapshots create <makine> --name <ad> [--wait] # arka planda alınır; --wait hazır/başarısız olana kadar bekler
+hb snapshots rm <id|ad> [--yes]                   # takma ad: delete (onay ister)
+hb machines create [ad] --from-snapshot <id|ad>   # snapshot'tan makine aç (--tool ile birlikte kullanılamaz)
+```
+
+- Snapshot makinenin tüm diskini (kurulu yazılımlar dahil) kopyalar; makine çalışır ya da duraklatılmış olmalıdır.
+  Alma işlemi eşzamansızdır: komut `pending` durumunu yazıp döner, `--wait` ile hazır olana kadar beklenir.
+- Hata kodları: `PLAN_LIMIT_SNAPSHOTS` (çıkış 5), `SNAPSHOT_NOT_FOUND` (4), `SNAPSHOT_NOT_READY` (6),
+  `SNAPSHOTS_UNAVAILABLE` (snapshot alma kapalıyken), `--wait` sonunda başarısızlık için `SNAPSHOT_FAILED` (6).
+
+## Makine araçları (`hb tools`, sonraki sürüm)
+
+Bu komutlar CLI'ın sonraki sürümüyle gelir; şu an yayındaki sürümde yok.
+
+```sh
+hb machines create web --tool claude-code --tool node   # araçlarla oluştur (--tool tekrarlanabilir)
+hb tools ls <ad>                      # araç başına durum: bekliyor, kuruluyor (%, adım), hazır (sürüm), başarısız
+hb tools add <ad> <araç>...           # çalışan makineye araç ekle (arka planda kurulur)
+hb tools retry <ad> <araç>            # başarısız kurulumu yeniden dene (araç başına en çok 3 tur)
+```
+
+- Gereken araçlar otomatik eklenir (ör. `claude-code` için `node`). Kurulum makineyi beklemez; makineye hemen bağlanabilirsin.
+- Anlık görüntüden açılan makinede `--tool` verilmez (araçlar anlık görüntüyle gelir); sonradan `hb tools add` ile eklenir.
+- Araçlara kendi hesabınla giriş yaparsın; anahtarlarını panelden Secrets ile verebilirsin.
 
 ## Ayarlar (`hb config`)
 
@@ -214,7 +255,7 @@ Anahtar zinciri:
 - İnsan modunda bir hata stderr'de iki satır olarak görünür:
 
   ```
-  hata: Makine kotan doldu. Daha fazlası için Pro’ya yükselt.
+  hata: Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.
   kod: PLAN_LIMIT_MACHINES
   ```
 
@@ -237,7 +278,7 @@ Anahtar zinciri:
 | 6   | INVALID_STATE      | 409, `INVALID_STATE`, `NAME_TAKEN`                                                                                                                             |
 | 7   | NETWORK            | Bağlantı hatası, zaman aşımı, 408, 429 (`RATE_LIMITED`), 502/503/504 (`SERVICE_UNAVAILABLE`)                                                                   |
 | 8   | CLI_UPGRADE        | 426 / `CLI_UPGRADE_REQUIRED`: bu CLI sürümü artık desteklenmiyor (`npx hadronbox@latest`)                                                                      |
-| 125 | REMOTE_NOT_STARTED | Yalnız `exec` (ve ileride `sh`): CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                     |
+| 125 | REMOTE_NOT_STARTED | Yalnız `exec`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                     |
 | 130 | INTERRUPTED        | Ctrl+C / SIGINT                                                                                                                                                |
 
 Eşleme kuralı: önce API kodu belirleyicidir (`PLAN_LIMIT_*` her zaman 5 döner), API kodu yoksa HTTP durumu
@@ -246,8 +287,7 @@ ve yeniden kullanılmaz. Yeni kodlar 9 ile 124 arasından seçilir.
 
 ### Uzak komut çıkış kodları (`exec`)
 
-`sh` komutu bu sürümde yok, sonraki bir sürümde gelecek; kurallar `exec` için bugün geçerlidir ve `sh` için de aynı
-kalacaktır.
+Kurallar `exec` için bugün geçerlidir. CLI'da etkileşimli terminal komutu (`sh`) yoktur; terminali panelden aç.
 
 - Uzak komut bitince CLI onun çıkış kodunu (0–255) olduğu gibi döndürür. Süreç bir sinyalle ölürse
   `128 + sinyal numarası` döner (örneğin SIGKILL için 137).

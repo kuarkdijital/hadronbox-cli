@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { booleanValue, stringValue } from '../args/parse';
+import { booleanValue, listValue, stringValue } from '../args/parse';
 import {
   MACHINE_NAME_PATTERN,
   MACHINE_SIZES,
@@ -9,6 +9,7 @@ import {
   type Quota,
 } from '../api/machines';
 import { resolveMachine } from '../api/resolve-machine';
+import { resolveSnapshot, SNAPSHOT_ID_PATTERN } from '../api/snapshots';
 import { CliError, cliError } from '../errors/cli-error';
 import { ExitCode } from '../errors/exit-codes';
 import { apiPath, type ApiClient } from '../http/client';
@@ -19,10 +20,12 @@ import {
   formatMib,
   formatMinutes,
   pausedReasonLabel,
+  statusReasonLabel,
   renderFields,
   renderTable,
   statusLabel,
 } from '../format';
+import { TOOL_OPTION, toolIds } from './tools';
 import type { CommandContext, CommandSpec } from './types';
 
 const STATUS_FILTERS = ['creating', 'running', 'paused', 'stopped', 'error'] as const;
@@ -108,16 +111,16 @@ const IDLE_TIMEOUT_OPTION = {
   type: 'string',
   valueName: 'dakika',
   description: {
-    tr: 'Boşta kalınca kaç dakika sonra duraklatılsın (5 ile planın süresi arası; ücretsiz beta: en fazla 15)',
-    en: 'Idle minutes before auto-pause (5 up to the plan value; free beta: at most 15)',
+    tr: 'Boşta kalınca kaç dakika sonra duraklatılsın (5 ile paketin süresi arası; beta paketi: en fazla 15)',
+    en: 'Idle minutes before auto-pause (5 up to the package value; beta package: at most 15)',
   },
 } as const;
 
 const NO_AUTO_PAUSE_OPTION = {
   type: 'boolean',
   description: {
-    tr: 'Boşta kalınca otomatik duraklatma (planın izin vermesi gerekir; ücretsiz betada kapatılamaz)',
-    en: 'Do not auto-pause when idle (the plan must allow it; not on the free beta)',
+    tr: 'Boşta kalınca otomatik duraklatma (paketin izin vermesi gerekir; beta paketinde kapatılamaz)',
+    en: 'Do not auto-pause when idle (the package must allow it; not on the beta package)',
   },
 } as const;
 
@@ -145,8 +148,14 @@ const createCommand: CommandSpec = {
   aliases: ['new'],
   summary: { tr: 'Yeni makine oluşturur; adı stdout’a yazar', en: 'Create a machine; prints its name on stdout' },
   usage:
-    'machines create [ad] [--size small|medium|large] [--template <kod>] [--snapshot <id>] [--idle-timeout <dakika>] [--no-auto-pause]',
-  examples: ['hb machines create', 'hb create web --size large', 'NAME=$(hb create) && hb status "$NAME"'],
+    'machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad>] [--idle-timeout <dakika>] [--no-auto-pause] [--tool <araç>]...',
+  examples: [
+    'hb machines create',
+    'hb create web --size medium',
+    'hb create web --tool claude-code --tool node',
+    'hb create web2 --from-snapshot web-ilk',
+    'NAME=$(hb create) && hb status "$NAME"',
+  ],
   maxPositionals: 1,
   options: {
     size: {
@@ -154,8 +163,8 @@ const createCommand: CommandSpec = {
       valueName: MACHINE_SIZES.join('|'),
       choices: MACHINE_SIZES,
       description: {
-        tr: 'Boyut: small 2 vCPU/4 GiB (varsayılan), medium 4/8, large 8/16. Planın vCPU/RAM sınırını aşan boyut reddedilir (ücretsiz beta: small; medium/large ücretli dönemde)',
-        en: 'Size: small 2 vCPU/4 GiB (default), medium 4/8, large 8/16. A size above the plan vCPU/RAM limit is refused (free beta: small; medium/large with the paid period)',
+        tr: 'Boyut: small 2 vCPU/4 GiB (varsayılan), medium 4/8, large 8/16. Paketin vCPU/RAM sınırını aşan boyut reddedilir (beta paketi: small ve medium; large yok)',
+        en: 'Size: small 2 vCPU/4 GiB (default), medium 4/8, large 8/16. A size above the package vCPU/RAM limit is refused (beta package: small and medium; no large)',
       },
     },
     template: {
@@ -163,16 +172,23 @@ const createCommand: CommandSpec = {
       valueName: 'kod',
       description: { tr: 'Şablon kodu (ör. standard)', en: 'Template code (e.g. standard)' },
     },
+    'from-snapshot': {
+      type: 'string',
+      valueName: 'id|ad',
+      description: {
+        tr: 'Snapshot’tan oluştur (id ya da ad; hb snapshots ls). Snapshot’ın araçları gelir, --tool ile birlikte kullanılamaz',
+        en: 'Create from a snapshot (id or name; hb snapshots ls). The snapshot brings its tools; cannot be used with --tool',
+      },
+    },
     snapshot: {
       type: 'string',
       valueName: 'snp_…',
-      description: {
-        tr: 'Snapshot’tan oluştur (snapshot’ı panelden alırsın; CLI’da snapshot komutu henüz yok)',
-        en: 'Create from a snapshot (take it in the panel; the CLI has no snapshot command yet)',
-      },
+      hidden: true,
+      description: { tr: '--from-snapshot için eski ad (yalnız id)', en: 'Older name of --from-snapshot (id only)' },
     },
     'idle-timeout': IDLE_TIMEOUT_OPTION,
     'no-auto-pause': NO_AUTO_PAUSE_OPTION,
+    tool: TOOL_OPTION,
   },
   async run(ctx) {
     const given = ctx.args.positionals[0];
@@ -180,20 +196,40 @@ const createCommand: CommandSpec = {
       throw cliError('INVALID_MACHINE_NAME', { name: given });
     }
     const template = stringValue(ctx.args.values, 'template');
-    const snapshot = stringValue(ctx.args.values, 'snapshot');
+    const fromSnapshot = stringValue(ctx.args.values, 'from-snapshot');
+    const legacySnapshot = stringValue(ctx.args.values, 'snapshot');
+    if (fromSnapshot !== undefined && legacySnapshot !== undefined) {
+      throw cliError('CONFLICTING_OPTIONS', { first: '--from-snapshot', second: '--snapshot' });
+    }
+    const snapshot = fromSnapshot ?? legacySnapshot;
     if (template !== undefined && snapshot !== undefined) {
-      throw cliError('CONFLICTING_OPTIONS', { first: '--template', second: '--snapshot' });
+      throw cliError('CONFLICTING_OPTIONS', {
+        first: '--template',
+        second: fromSnapshot === undefined ? '--snapshot' : '--from-snapshot',
+      });
+    }
+    const tools = toolIds(listValue(ctx.args, 'tool'));
+    // A snapshot brings its own tools (API: 400 TOOLS_WITH_SNAPSHOT); refuse before any request.
+    if (tools.length > 0 && snapshot !== undefined) {
+      throw cliError('CONFLICTING_OPTIONS', {
+        first: '--tool',
+        second: fromSnapshot === undefined ? '--snapshot' : '--from-snapshot',
+      });
     }
     const size = stringValue(ctx.args.values, 'size');
     const base: JsonObject = {};
     if (size !== undefined) base.size = size;
     if (template !== undefined) base.templateCode = template;
-    if (snapshot !== undefined) base.snapshotId = snapshot;
     const idleTimeout = idleTimeoutValue(ctx);
     if (idleTimeout !== undefined) base.idleTimeoutMinutes = idleTimeout;
     if (booleanValue(ctx.args.values, 'no-auto-pause')) base.autoPause = false;
+    if (tools.length > 0) base.tools = tools;
 
     const api = await ctx.services.api();
+    if (snapshot !== undefined) {
+      // The API takes an id; a name is resolved here (and must exist before a machine is created).
+      base.snapshotId = SNAPSHOT_ID_PATTERN.test(snapshot) ? snapshot : (await resolveSnapshot(api, snapshot)).id;
+    }
     let machine: Machine | undefined;
     for (let attempt = 0; machine === undefined; attempt += 1) {
       const name = given ?? generateMachineName();
@@ -210,6 +246,13 @@ const createCommand: CommandSpec = {
         ctx.lang === 'tr'
           ? `Makine oluşturuldu: ${machine.name} (${statusLabel(machine.status, 'tr')})`
           : `Machine created: ${machine.name} (${statusLabel(machine.status, 'en')})`,
+      );
+    }
+    if (!ctx.out.json && tools.length > 0) {
+      ctx.out.info(
+        ctx.lang === 'tr'
+          ? `Araçlar arka planda kuruluyor; makineyi şimdi kullanabilirsin. Durum: hb tools ls ${machine.name}`
+          : `Tools are installing in the background; you can use the machine now. State: hb tools ls ${machine.name}`,
       );
     }
     ctx.out.result(machine.name, machine.raw);
@@ -412,7 +455,9 @@ export function renderStatus(machine: Machine, info: IdleInfo, lang: Lang): stri
   if (machine.status === 'paused' && machine.pausedReason !== null) {
     status += ` (${pausedReasonLabel(machine.pausedReason, lang)})`;
   }
-  if (machine.statusReason !== null && machine.status === 'error') status += ` (${machine.statusReason})`;
+  if (machine.statusReason !== null && machine.status === 'error') {
+    status += ` (${statusReasonLabel(machine.statusReason, lang)})`;
+  }
   const autoPause = !machine.autoPause
     ? tr
       ? 'kapalı'

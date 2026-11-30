@@ -211,6 +211,9 @@ export function mapApiError(input: ApiErrorInput): CliError {
   if (code === 'HOST_CAPACITY_EXHAUSTED') {
     return withStatus(cliError('HOST_CAPACITY_EXHAUSTED', { retryAfter: retryAfterSeconds ?? 30 }));
   }
+  if (code === 'SNAPSHOTS_UNAVAILABLE') {
+    return withStatus(cliError('SNAPSHOTS_UNAVAILABLE'));
+  }
   if (code === 'MACHINE_IMAGE_UNAVAILABLE') {
     return withStatus(cliError('MACHINE_IMAGE_UNAVAILABLE'));
   }

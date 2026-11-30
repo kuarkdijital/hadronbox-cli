@@ -10,7 +10,7 @@ import type { CommandSpec } from '../src/commands/types';
 import { COMMANDS } from '../src/commands';
 import { ensurePrivateDir } from '../src/config/secure-file';
 import { cliError, toRemoteSetupError } from '../src/errors/cli-error';
-import { formatMinutes, pausedReasonLabel, renderTable } from '../src/format';
+import { formatMinutes, pausedReasonLabel, renderTable, statusReasonLabel } from '../src/format';
 import { isYes, readAllStdin, readLine, type TtyInput } from '../src/prompt';
 import { maskUrlCredentials } from '../src/redact';
 import { fakeMachine } from './fake-api';
@@ -188,5 +188,16 @@ describe('pausedReasonLabel', () => {
     expect(pausedReasonLabel('max_runtime', 'tr')).toBe('azami çalışma süresi doldu');
     expect(pausedReasonLabel('suspended', 'tr')).toBe('sahibinin hesabı askıda');
     expect(pausedReasonLabel('future', 'en')).toBe('future');
+  });
+});
+
+describe('statusReasonLabel (snapshot restore)', () => {
+  it('explains the snapshot restore failures in both languages; unknown values pass through', () => {
+    expect(statusReasonLabel('snapshot_unavailable', 'tr')).toContain('yeni snapshot');
+    expect(statusReasonLabel('snapshot_unavailable', 'en')).toContain('take a new snapshot');
+    expect(statusReasonLabel('snapshot_image_unavailable', 'tr')).toContain('imajı sunucuda yok');
+    expect(statusReasonLabel('snapshot_image_unavailable', 'en')).toContain('image is gone');
+    expect(statusReasonLabel('no_capacity', 'en')).toBe('no capacity, try again later');
+    expect(statusReasonLabel('future', 'tr')).toBe('future');
   });
 });

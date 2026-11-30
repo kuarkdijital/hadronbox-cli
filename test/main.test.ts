@@ -240,7 +240,7 @@ describe('main: services (config, auth, HTTP)', () => {
     });
     expect(r.code).toBe(5);
     expect(JSON.parse(r.stdout)).toMatchObject({
-      error: { code: 'PLAN_LIMIT_MACHINES', message: 'Makine kotan doldu. Daha fazlası için Pro’ya yükselt.' },
+      error: { code: 'PLAN_LIMIT_MACHINES', message: 'Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.' },
       exitCode: 5,
     });
   });

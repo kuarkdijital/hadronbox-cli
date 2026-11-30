@@ -90,6 +90,21 @@ export const CLI_ERRORS = {
     tr: 'Makine bulunamadı: {name}',
     en: 'Machine not found: {name}',
   },
+  SNAPSHOT_NOT_FOUND_BY_REF: {
+    exit: ExitCode.NOT_FOUND,
+    tr: 'Snapshot bulunamadı: {name}. Listelemek için: hb snapshots ls',
+    en: 'Snapshot not found: {name}. List them: hb snapshots ls',
+  },
+  SNAPSHOT_FAILED: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Snapshot alınamadı: {name} ({reason}). Biraz sonra yeniden dene.',
+    en: 'The snapshot failed: {name} ({reason}). Try again shortly.',
+  },
+  SNAPSHOT_WAIT_TIMEOUT: {
+    exit: ExitCode.NETWORK,
+    tr: 'Snapshot {minutes} dakikada hazır olmadı: {name}. Arka planda sürüyor; durumu görmek için: hb snapshots ls',
+    en: 'The snapshot was not ready after {minutes} minutes: {name}. It keeps running; check: hb snapshots ls',
+  },
   INVALID_ENV_VALUE: {
     exit: ExitCode.USAGE,
     tr: '{name} ortam değişkeni geçersiz: "{value}". Geçerli değerler: {allowed}.',
@@ -176,6 +191,12 @@ export const CLI_ERRORS = {
     exit: ExitCode.NETWORK,
     tr: 'Şu an bu makine için boş kapasite yok. {retryAfter} sn sonra tekrar dene.',
     en: 'There is no free capacity for this machine right now. Try again in {retryAfter} s.',
+  },
+  // 503 SNAPSHOTS_UNAVAILABLE — POST /snapshots while the snapshot pipeline is off; not fixed by waiting.
+  SNAPSHOTS_UNAVAILABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'Snapshot alma bu ortamda şu an kapalı. Biraz sonra tekrar dene.',
+    en: 'Taking snapshots is turned off in this environment right now. Try again later.',
   },
   // 503 MACHINE_IMAGE_UNAVAILABLE — the chosen image is not available on this deployment; not fixed by waiting.
   MACHINE_IMAGE_UNAVAILABLE: {
@@ -265,34 +286,38 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     en: 'Your role does not allow this action.',
   },
   PLAN_UPGRADE_REQUIRED: {
-    tr: 'Bu özellik planında yok. Pro’ya yükselt: https://hadronbox.tr/panel/planlar',
-    en: 'This feature is not in your plan. Upgrade to Pro: https://hadronbox.tr/panel/planlar',
+    tr: 'Bu özellik paketinde yok. Paketlerini panelden görebilirsin: https://hadronbox.tr/panel/faturalama',
+    en: 'This feature is not in your package. See your package in the panel: https://hadronbox.tr/panel/faturalama',
   },
   PLAN_LIMIT_MACHINES: {
-    tr: 'Makine kotan doldu. Daha fazlası için Pro’ya yükselt.',
-    en: 'You have reached your machine limit. Upgrade to Pro for more.',
+    tr: 'Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.',
+    en: 'You have reached your machine limit. Delete a machine you no longer use and try again.',
   },
   PLAN_LIMIT_SNAPSHOTS: {
-    tr: 'Snapshot kotan doldu. Eskilerini sil veya Pro’ya yükselt.',
-    en: 'You have reached your snapshot limit. Delete old ones or upgrade to Pro.',
+    tr: 'Snapshot sınırına ulaştın. Eskilerini silip tekrar dene.',
+    en: 'You have reached your snapshot limit. Delete old ones and try again.',
+  },
+  PLAN_LIMIT_STORAGE: {
+    tr: 'Kalıcı disk (/workspace) sınırına ulaştın. Kullanmadığın bir diski ya da snapshot’ı silip tekrar dene.',
+    en: 'You have reached your persistent disk (/workspace) limit. Delete a disk or snapshot you no longer use and try again.',
   },
   PLAN_LIMIT_API_KEYS: {
     tr: 'API anahtarı sınırına ulaştın. Kullanmadıklarını panelden sil.',
     en: 'You have reached the API key limit. Delete unused keys in the panel.',
   },
   PLAN_LIMIT_SECRETS: {
-    tr: 'Secret kotan doldu.',
+    tr: 'Secret sınırına ulaştın.',
     en: 'You have reached your secret limit.',
   },
   PLAN_LIMIT_WEBHOOKS: {
-    tr: 'Webhook kotan doldu.',
+    tr: 'Webhook sınırına ulaştın.',
     en: 'You have reached your webhook limit.',
   },
   // size above plan maxVcpu / maxMemoryMib. PLAN_LIMIT_SIZE_DETAILED is used when the body has
   // `details` (size, maxVcpu, maxMemoryMib, allowedSizes); this is the fallback for a body without them.
   PLAN_LIMIT_SIZE: {
-    tr: 'Seçtiğin makine boyutu planının sınırlarını aşıyor. Daha küçük bir --size seç; daha büyük makineler ücretli dönemde açılacak.',
-    en: 'The machine size you chose is above your plan limits. Pick a smaller --size; larger machines open with the paid period.',
+    tr: 'Seçtiğin makine boyutu paketinde açık değil. Beta paketinde small ve medium açık; large yok. --size small veya --size medium seç.',
+    en: 'The machine size you chose is not open on your package. The beta package allows small and medium; there is no large. Use --size small or --size medium.',
   },
   SANDBOX_NOT_FOUND: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
   UNKNOWN_SANDBOX: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
@@ -314,8 +339,8 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     en: 'Too many commands are running on the machine’s host. Try again in a few seconds.',
   },
   PLAN_CATALOG_MISSING: {
-    tr: 'Plan bilgisi şu an okunamıyor. Biraz sonra tekrar dene.',
-    en: 'Plan information is unavailable right now. Try again shortly.',
+    tr: 'Paket bilgisi şu an okunamıyor. Biraz sonra tekrar dene.',
+    en: 'Package information is unavailable right now. Try again shortly.',
   },
   ENCRYPTION_UNAVAILABLE: {
     tr: 'Ortam değişkenleri şu an şifrelenemiyor. Biraz sonra tekrar dene.',
@@ -363,6 +388,10 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Eşzamanlı terminal oturumu sınırına ulaştın. Açık bir oturumu kapatıp tekrar dene.',
     en: 'You reached the concurrent terminal session limit. Close an open session and try again.',
   },
+  CREDIT_INSUFFICIENT: {
+    tr: 'Bakiyen bu işlem için yetmiyor. Bakiyeni panelden gör: https://hadronbox.tr/panel/bakiye',
+    en: 'Your credit balance is not enough for this action. See your balance in the panel: https://hadronbox.tr/panel/bakiye',
+  },
   TERMINAL_LIMIT_MACHINE: {
     tr: 'Bu makinede en fazla 8 terminal oturumu açık olabilir. Birini kapatıp tekrar dene.',
     en: 'This machine already has the maximum of 8 terminal sessions. Close one and try again.',
@@ -397,12 +426,29 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   },
   // Per-machine auto-pause settings.
   AUTO_PAUSE_REQUIRED: {
-    tr: 'Planında otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.',
-    en: 'Your plan does not allow turning auto-pause off. You can shorten the idle timeout with --idle-timeout.',
+    tr: 'Paketinde otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.',
+    en: 'Your package does not allow turning auto-pause off. You can shorten the idle timeout with --idle-timeout.',
   },
   IDLE_TIMEOUT_OUT_OF_RANGE: {
-    tr: 'Boşta kalma süresi planının izin verdiği aralığın dışında.',
-    en: 'The idle timeout is outside the range your plan allows.',
+    tr: 'Boşta kalma süresi paketinin izin verdiği aralığın dışında.',
+    en: 'The idle timeout is outside the range your package allows.',
+  },
+  // Machine tools.
+  TOOLS_WITH_SNAPSHOT: {
+    tr: 'Anlık görüntüden açılan makinede araç seçilemez; araçlar anlık görüntüyle birlikte gelir. Araç seçimini kaldır.',
+    en: 'Tools cannot be chosen for a machine created from a snapshot; the snapshot brings its own tools. Drop the tool selection.',
+  },
+  TOOLS_DISK_BUDGET: {
+    tr: 'Seçilen araçlar makinenin araç diskine sığmıyor. Daha az araç seç.',
+    en: 'The selected tools do not fit the machine tool disk. Choose fewer tools.',
+  },
+  TOOL_NOT_FOUND: {
+    tr: 'Bu araç makinede yok.',
+    en: 'This tool is not on the machine.',
+  },
+  TOOL_NOT_RETRYABLE: {
+    tr: 'Bu aracın kurulumu yeniden denenemez: deneme hakkı bitti ya da araç artık katalogda değil.',
+    en: 'This tool install cannot be retried: its attempts are used up or the tool is no longer in the catalogue.',
   },
 };
 
@@ -414,19 +460,19 @@ export const IDLE_TIMEOUT_RANGE_DETAILED: Localized = {
 
 /**
  * Limit errors with the uniform `details { resource, limit, used, planBased, paymentsEnabled }`.
- * While payments are off the copy never offers an upgrade ("yakında"); platform constants never mention plans.
+ * While payments are off the copy never offers a purchase ("paketler açıldığında"); platform constants never mention plans.
  */
 export const PLAN_LIMIT_DETAILED: Localized = {
   tr: '{label} sınırına ulaştın ({used}/{limit}).',
   en: 'You have reached the {label} limit ({used}/{limit}).',
 };
 export const PLAN_LIMIT_TAIL_SOON: Localized = {
-  tr: 'Daha yüksek limitler ücretli planlarla yakında gelecek.',
-  en: 'Higher limits come with the paid plans soon.',
+  tr: 'Daha yüksek limitler ücretli paketler açıldığında gelecek.',
+  en: 'Higher limits come when the paid packages open.',
 };
 export const PLAN_LIMIT_TAIL_UPGRADE: Localized = {
-  tr: 'Daha fazlası için planını yükselt: https://hadronbox.tr/panel/planlar',
-  en: 'Upgrade your plan for more: https://hadronbox.tr/panel/planlar',
+  tr: 'Daha fazlası için paketlerine bak: https://hadronbox.tr/panel/faturalama',
+  en: 'See your packages for more: https://hadronbox.tr/panel/faturalama',
 };
 export const PLAN_LIMIT_LABELS: Readonly<Record<string, Localized>> = {
   machines: { tr: 'Makine', en: 'machine' },
@@ -437,16 +483,19 @@ export const PLAN_LIMIT_LABELS: Readonly<Record<string, Localized>> = {
   apiKeys: { tr: 'API anahtarı', en: 'API key' },
   secrets: { tr: 'Secret', en: 'secret' },
   webhooks: { tr: 'Webhook', en: 'webhook' },
+  terminalSessions: { tr: 'Eşzamanlı terminal oturumu', en: 'concurrent terminal session' },
+  exposedPorts: { tr: 'Açık önizleme portu', en: 'open preview port' },
+  storageMib: { tr: 'Kalıcı disk (MiB)', en: 'persistent disk (MiB)' },
 };
 
 /** PLAN_LIMIT_SIZE with the API's `details` (api-error-map.ts fills the placeholders). */
 export const PLAN_LIMIT_SIZE_DETAILED: Localized = {
-  tr: '"{size}" boyutu planına dahil değil (makine başına en fazla {maxVcpu} vCPU / {maxMemoryGib} GiB RAM). İzin verilen boyutlar: {allowed}. Daha büyük makineler ücretli dönemde açılacak.',
-  en: '"{size}" is not included in your plan (at most {maxVcpu} vCPU / {maxMemoryGib} GiB RAM per machine). Allowed sizes: {allowed}. Larger machines open with the paid period.',
+  tr: '"{size}" boyutu paketine dahil değil (makine başına en fazla {maxVcpu} vCPU / {maxMemoryGib} GiB RAM). İzin verilen boyutlar: {allowed}.',
+  en: '"{size}" is not included in your package (at most {maxVcpu} vCPU / {maxMemoryGib} GiB RAM per machine). Allowed sizes: {allowed}.',
 };
 
 /** Generic copy for unknown future `PLAN_LIMIT_*` codes (e.g. ports, terminals) so they still read well. */
 export const GENERIC_PLAN_LIMIT: Localized = {
-  tr: 'Planının sınırına ulaştın. Daha fazlası için Pro’ya yükselt.',
-  en: 'You have reached a limit of your plan. Upgrade to Pro for more.',
+  tr: 'Paketinin sınırına ulaştın. Ayrıntı için panelde “Paket ve limitler” sayfasına bak: https://hadronbox.tr/panel/faturalama',
+  en: 'You have reached a limit of your package. See “Package and limits” in the panel: https://hadronbox.tr/panel/faturalama',
 };

@@ -2,27 +2,17 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [0.2.0] - 2026-11-29
+## [0.2.0] - 2026-11-30
 
-## Yeni komutlar
-
-- **`hb exec <ad> -- <komut>`:** Makinede komut çalıştırır. Çıktıyı (stdout ve stderr) çalışırken akıtır ve uzak komutun çıkış koduyla biter; CI adımları komut başarısız olunca kırmızı döner. `--timeout <sn>` (1–3600) ile süre sınırı konur; `--json` ile sonuç tek belge olarak alınır.
-- **`hb ports ls | expose | rm | token`:** Makinedeki önizleme portlarını listeler, dışarı açar, kapatır ve portlara erişim anahtarı üretir.
-
-## Hata kodları
-
-- Panel API'sinin döndürdüğü tüm hata kodları için artık Türkçe ve İngilizce bir mesaj gösterilir.
-- Çıkış kodları: `2` kullanım, `3` kimlik/yetki, `4` bulunamadı, `5` plan/kota, `6` geçersiz durum, `7` ağ, `8` CLI sürümü desteklenmiyor, `125` CLI tarafı hata (`exec`), `130` kullanıcı iptali.
-
-## Bilinen sınırlar
-
-- Etkileşimli kabuk (`hb sh`) henüz yok; makinenin terminaline panelden bağlanılır.
-- `exec` çalışırken Ctrl+C ile iptal etmek uzaktaki komutu durdurmaz; komut makinede sürebilir. CI'da makineyi her durumda silen bir adım kullan.
-- `exec` stdin iletmez.
-
-## Dokümantasyon
-
-- CI rehberi (GitHub Actions ve diğer CI sistemleri için örnekler) `npx -y hadronbox@0.2.0 exec` ile yeniden yazıldı; ayrı bir betik gerekmez. Gerekli anahtar kapsamı `machines:exec`.
+- **`hb exec <ad> -- <komut>`:** Makinede komut çalıştırır; çıktıyı canlı akıtır ve uzak komutun çıkış koduyla biter (CI adımları için). `--timeout <sn>` (1–3600), `--json`.
+- **`hb ports ls | expose | rm | token`:** Önizleme portlarını listeler, açar, kapatır ve erişim anahtarı üretir (yalnız özel erişim).
+- **`hb snapshots ls | create | rm`:** Makinenin diskinin anlık görüntüsünü alır ve yönetir; `create --wait` hazır olana kadar bekler. **`hb machines create --from-snapshot <ad|id>`** ile snapshot'tan makine açılır.
+- **`hb tools`:** Makineye araç ekler (Node.js, Python, Go, Rust, Claude Code, Codex, Gemini CLI, Copilot CLI, Aider, OpenCode) ve kurulum durumunu gösterir; `hb machines create --tool` ile açılışta seçilir.
+- **`hb credits` ve `hb credits ledger`:** TL bakiyeni, harcama hızını, tahmini kalan süreyi ve bakiye hareketlerini gösterir.
+- **`hb config` ve `hb machines set`:** Varsayılanları ve makine ayarlarını (otomatik duraklatma, boşta bekleme süresi) yönetir.
+- **Hata mesajları:** Tüm API hata kodları için Türkçe ve İngilizce mesaj; paket/limit mesajları (makine, boyut, disk, port, terminal) kullanılan ve sınır değerini gösterir. Bakiye yetersizse panelde bakiyeni görme bağlantısı verilir.
+- **Çıkış kodları:** `2` kullanım, `3` kimlik/yetki, `4` bulunamadı, `5` paket/kota/bakiye, `6` geçersiz durum, `7` ağ, `8` CLI sürümü desteklenmiyor, `125` CLI tarafı hata (`exec`), `130` kullanıcı iptali.
+- **Bilinen sınırlar:** Etkileşimli kabuk (`hb sh`) yok, makinenin terminaline panelden bağlanılır. `exec` stdin iletmez; Ctrl+C uzaktaki komutu durdurmaz, CI'da makineyi her durumda silen bir adım kullan.
 
 ## [0.1.0] - 2026-11-22
 
