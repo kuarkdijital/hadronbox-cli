@@ -41,8 +41,8 @@ describe('mapApiError', () => {
 
   it('uses CLI copy, not the server message, for known codes (tr default + en)', () => {
     const error = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_MACHINES', 'Machine limit reached') });
-    expect(error.messageIn('tr')).toBe('Makine kotan doldu. Daha fazlası için Pro’ya yükselt.');
-    expect(error.messageIn('en')).toBe('You have reached your machine limit. Upgrade to Pro for more.');
+    expect(error.messageIn('tr')).toBe('Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.');
+    expect(error.messageIn('en')).toBe('You have reached your machine limit. Delete a machine you no longer use and try again.');
   });
 
   it('code beats status for the exit code', () => {
@@ -62,7 +62,7 @@ describe('mapApiError', () => {
     const error = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_FUTURE_THING') });
     expect(error.code).toBe('PLAN_LIMIT_FUTURE_THING');
     expect(error.exitCode).toBe(ExitCode.PLAN_LIMIT);
-    expect(error.messageIn('tr')).toContain('Planının sınırına ulaştın');
+    expect(error.messageIn('tr')).toContain('Paketinin sınırına ulaştın');
   });
 
   it('PLAN_LIMIT_SIZE: allowed sizes from details, TR/EN, exit 5; plain copy without/with bad details', () => {
@@ -78,12 +78,13 @@ describe('mapApiError', () => {
     expect(error.code).toBe('PLAN_LIMIT_SIZE');
     expect(error.exitCode).toBe(ExitCode.PLAN_LIMIT);
     expect(error.messageIn('tr')).toBe(
-      '"large" boyutu planına dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small. Daha büyük makineler ücretli dönemde açılacak.',
+      '"large" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small.',
     );
     expect(error.messageIn('en')).toContain('Allowed sizes: small.');
     expect(error.details).toMatchObject({ apiDetails: details });
     const plain = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_SIZE') });
-    expect(plain.messageIn('tr')).toContain('Daha küçük bir --size seç');
+    expect(plain.messageIn('tr')).toContain('Beta paketinde small ve medium açık');
+    expect(plain.messageIn('en')).toContain('allows small and medium');
     expect(plain.messageIn('en')).not.toMatch(/upgrade|Pro/i);
     const hostile = mapApiError({
       status: 402,
@@ -121,6 +122,13 @@ describe('mapApiError', () => {
     const image = mapApiError({ status: 503, body: body(503, 'MACHINE_IMAGE_UNAVAILABLE') });
     expect(image.code).toBe('MACHINE_IMAGE_UNAVAILABLE');
     expect(image.messageIn('en')).toContain('image is not available');
+  });
+
+  it('SNAPSHOTS_UNAVAILABLE (503) → its own message, not the generic service-unavailable one', () => {
+    const mapped = mapApiError({ status: 503, body: body(503, 'SNAPSHOTS_UNAVAILABLE') });
+    expect(mapped.code).toBe('SNAPSHOTS_UNAVAILABLE');
+    expect(mapped.messageIn('en')).toContain('Taking snapshots is turned off');
+    expect(mapped.messageIn('tr')).toContain('Snapshot alma');
   });
 
   it('SANDBOX_HOST_UNAVAILABLE (503 + Retry-After) → host-specific message, exit 7', () => {
@@ -174,14 +182,34 @@ describe('uniform limit details', () => {
 
   it('plan limit: "yakında" tail while payments are off, link when on, none for platform constants', () => {
     expect(planLimitMessage(details)).toEqual({
-      tr: 'Snapshot sınırına ulaştın (5/5). Daha yüksek limitler ücretli planlarla yakında gelecek.',
-      en: 'You have reached the snapshot limit (5/5). Higher limits come with the paid plans soon.',
+      tr: 'Snapshot sınırına ulaştın (5/5). Daha yüksek limitler ücretli paketler açıldığında gelecek.',
+      en: 'You have reached the snapshot limit (5/5). Higher limits come when the paid packages open.',
     });
-    expect(planLimitMessage({ ...details, paymentsEnabled: true })?.tr).toContain('https://hadronbox.tr/panel/planlar');
+    expect(planLimitMessage({ ...details, paymentsEnabled: true })?.tr).toContain('https://hadronbox.tr/panel/faturalama');
     expect(planLimitMessage({ ...details, resource: 'secrets', planBased: false })).toEqual({
       tr: 'Secret sınırına ulaştın (5/5).',
       en: 'You have reached the secret limit (5/5).',
     });
+  });
+
+  it('terminal sessions, preview ports and persistent disk have their own labels (used/limit)', () => {
+    const base = { limit: 3, used: 3, planBased: true, paymentsEnabled: false };
+    expect(planLimitMessage({ ...base, resource: 'terminalSessions' })?.tr).toContain(
+      'Eşzamanlı terminal oturumu sınırına ulaştın (3/3).',
+    );
+    expect(planLimitMessage({ ...base, resource: 'exposedPorts', limit: 2, used: 2 })?.en).toContain(
+      'open preview port limit (2/2)',
+    );
+    const storage = mapApiError({
+      status: 402,
+      body: { ...body(402, 'PLAN_LIMIT_STORAGE'), details: { ...base, resource: 'storageMib', limit: 20480, used: 20480 } },
+    });
+    expect(storage.code).toBe('PLAN_LIMIT_STORAGE');
+    expect(storage.exitCode).toBe(ExitCode.PLAN_LIMIT);
+    expect(storage.messageIn('tr')).toContain('Kalıcı disk (MiB) sınırına ulaştın (20480/20480).');
+    const plain = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_STORAGE') });
+    expect(plain.messageIn('tr')).toContain('Kalıcı disk (/workspace) sınırına ulaştın');
+    expect(plain.messageIn('en')).toContain('persistent disk (/workspace) limit');
   });
 
   it('malformed details fall back (null)', () => {
@@ -207,7 +235,7 @@ describe('uniform limit details', () => {
     });
     expect(members.exitCode).toBe(ExitCode.PLAN_LIMIT);
     expect(members.localized.tr).toBe(
-      'Üye sınırına ulaştın (1/1). Daha yüksek limitler ücretli planlarla yakında gelecek.',
+      'Üye sınırına ulaştın (1/1). Daha yüksek limitler ücretli paketler açıldığında gelecek.',
     );
     const autoPause = mapApiError({ status: 403, body: body(403, 'AUTO_PAUSE_REQUIRED') });
     expect(autoPause.exitCode).toBe(ExitCode.PLAN_LIMIT);

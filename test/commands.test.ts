@@ -395,7 +395,7 @@ describe('hb machines', () => {
     expect(keep(await withKey(['create', 'web', '--size', 'huge'])).code).toBe(2);
     const full = keep(await withKey(['create', 'web']));
     expect(full.code).toBe(5);
-    expect(full.stderr).toBe('hata: Makine kotan doldu. Daha fazlası için Pro’ya yükselt.\nkod: PLAN_LIMIT_MACHINES\n');
+    expect(full.stderr).toBe('hata: Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.\nkod: PLAN_LIMIT_MACHINES\n');
   });
 
   it('limit errors read the uniform details — "yakında" while payments are off, plans link when on', async () => {
@@ -403,13 +403,13 @@ describe('hb machines', () => {
     const off = keep(await withKey(['create', 'web']));
     expect(off.code).toBe(5);
     expect(off.stderr).toBe(
-      'hata: Makine sınırına ulaştın (2/2). Daha yüksek limitler ücretli planlarla yakında gelecek.\nkod: PLAN_LIMIT_MACHINES\n',
+      'hata: Makine sınırına ulaştın (2/2). Daha yüksek limitler ücretli paketler açıldığında gelecek.\nkod: PLAN_LIMIT_MACHINES\n',
     );
-    expect(off.stderr).not.toMatch(/yükselt|panel\/planlar/);
+    expect(off.stderr).not.toMatch(/yükselt|panel\/faturalama/);
     await startApi({ quotaFullDetailed: { paymentsEnabled: true } });
     const on = keep(await withKey(['create', 'web', '--lang', 'en']));
     expect(on.stderr).toContain(
-      'You have reached the machine limit (2/2). Upgrade your plan for more: https://hadronbox.tr/panel/planlar',
+      'You have reached the machine limit (2/2). See your packages for more: https://hadronbox.tr/panel/faturalama',
     );
   });
 
@@ -436,7 +436,7 @@ describe('hb machines', () => {
     const off = keep(await withKey(['set', 'web', '--no-auto-pause']));
     expect(off.code).toBe(5);
     expect(off.stderr).toBe(
-      'hata: Planında otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.\nkod: AUTO_PAUSE_REQUIRED\n',
+      'hata: Paketinde otomatik duraklatma kapatılamaz. Boşta kalma süresini --idle-timeout ile kısaltabilirsin.\nkod: AUTO_PAUSE_REQUIRED\n',
     );
     const range = keep(await withKey(['set', 'web', '--idle-timeout', '30', '--lang', 'en']));
     expect(range.code).toBe(2);
@@ -467,12 +467,12 @@ describe('hb machines', () => {
     expect(tr.code).toBe(5);
     expect(tr.stdout).toBe('');
     expect(tr.stderr).toBe(
-      'hata: "medium" boyutu planına dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small. Daha büyük makineler ücretli dönemde açılacak.\nkod: PLAN_LIMIT_SIZE\n',
+      'hata: "medium" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small.\nkod: PLAN_LIMIT_SIZE\n',
     );
     const en = keep(await withKey(['create', 'web', '--size', 'large', '--lang', 'en']));
     expect(en.code).toBe(5);
     expect(en.stderr).toContain(
-      '"large" is not included in your plan (at most 2 vCPU / 4 GiB RAM per machine). Allowed sizes: small.',
+      '"large" is not included in your package (at most 2 vCPU / 4 GiB RAM per machine). Allowed sizes: small.',
     );
     expect(en.stderr).not.toMatch(/upgrade|Pro/i);
     const json = keep(await withKey(['create', 'web', '--size', 'large', '--json']));
@@ -486,7 +486,7 @@ describe('hb machines', () => {
   it('create --help documents the sizes, the small default and the plan gate', async () => {
     const help = keep(await withKey(['machines', 'create', '--help']));
     expect(help.stdout).toContain('small 2 vCPU/4 GiB (varsayılan)');
-    expect(help.stdout).toContain('Planın vCPU/RAM sınırını aşan boyut reddedilir');
+    expect(help.stdout).toContain('Paketin vCPU/RAM sınırını aşan boyut reddedilir');
     const en = keep(await withKey(['machines', 'create', '--help', '--lang', 'en']));
     expect(en.stdout).toContain('small 2 vCPU/4 GiB (default)');
   });

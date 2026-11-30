@@ -134,7 +134,7 @@ const loginCommand: CommandSpec = {
         tr ? `Yetkili (HADRONBOX_API_KEY): ${me.email}` : `Authorized (HADRONBOX_API_KEY): ${me.email}`,
         renderFields([
           [tr ? 'Organizasyon' : 'Organization', orgText(me, ctx.lang)],
-          [tr ? 'Plan' : 'Plan', me.planName],
+          [tr ? 'Paket' : 'Package', me.planName],
           [tr ? 'Adres' : 'Address', config.apiUrl],
         ]),
       ].join('\n');
@@ -197,7 +197,7 @@ const loginCommand: CommandSpec = {
       tr ? `Giriş yapıldı: ${me.email}` : `Logged in: ${me.email}`,
       renderFields([
         [tr ? 'Organizasyon' : 'Organization', orgText(me, ctx.lang)],
-        [tr ? 'Plan' : 'Plan', me.planName],
+        [tr ? 'Paket' : 'Package', me.planName],
         [tr ? 'Profil' : 'Profile', `${config.profile} · ${effectiveUrl}`],
         [tr ? 'Anahtar adresi' : 'Key bound to', apiOrigin(config.apiUrl)],
         [tr ? 'Anahtar saklama' : 'Key stored in', BACKEND_LABELS[backend][ctx.lang]],
@@ -271,7 +271,7 @@ const whoamiCommand: CommandSpec = {
       me.email,
       renderFields([
         [tr ? 'Organizasyon' : 'Organization', orgText(me, ctx.lang)],
-        [tr ? 'Plan' : 'Plan', me.planName],
+        [tr ? 'Paket' : 'Package', me.planName],
         [tr ? 'Makineler' : 'Machines', quota === null ? '-' : `${quota.used}/${quota.limit}`],
         [tr ? 'API anahtarı' : 'API key', keyText],
         [tr ? 'Profil' : 'Profile', `${config.profile} · ${config.apiUrl}`],

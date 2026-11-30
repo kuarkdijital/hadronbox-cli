@@ -43,6 +43,29 @@ export function pausedReasonLabel(reason: string, lang: Lang): string {
   return PAUSED_REASON_LABELS[reason]?.[lang] ?? reason;
 }
 
+/** `statusReason` of a machine in `error` (API provision / snapshot restore); unknown codes print raw. */
+const STATUS_REASON_LABELS: Readonly<Record<string, { tr: string; en: string }>> = {
+  no_capacity: { tr: 'kapasite yok, sonra yeniden dene', en: 'no capacity, try again later' },
+  host_unavailable: { tr: 'sunucuya ulaşılamadı', en: 'host unreachable' },
+  host_maintenance: { tr: 'sunucu bakımda', en: 'host in maintenance' },
+  host_disk_full: { tr: 'sunucu diski dolu', en: 'host disk full' },
+  volume_unavailable: { tr: 'kalıcı disk kullanılamıyor', en: 'workspace volume unavailable' },
+  image_unavailable: { tr: 'imaj kullanılamıyor', en: 'image unavailable' },
+  provision_failed: { tr: 'başlatılamadı', en: 'failed to start' },
+  snapshot_unavailable: {
+    tr: 'snapshot kullanılamıyor; yeni snapshot alıp yeniden dene',
+    en: 'snapshot unavailable; take a new snapshot and retry',
+  },
+  snapshot_image_unavailable: {
+    tr: 'snapshot imajı sunucuda yok; kaynak makineden yeni snapshot al',
+    en: "the snapshot's image is gone from the host; take a new snapshot of the source machine",
+  },
+};
+
+export function statusReasonLabel(reason: string, lang: Lang): string {
+  return STATUS_REASON_LABELS[reason]?.[lang] ?? reason;
+}
+
 /** Local date and time, e.g. "22.11.2026 13:05" (tr) / "22/11/2026, 13:05" (en). */
 export function formatDateTime(iso: string, lang: Lang): string {
   const date = new Date(iso);

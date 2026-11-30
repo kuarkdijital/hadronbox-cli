@@ -22,6 +22,8 @@ export interface StringOptionSpec extends OptionSpecBase {
   readonly type: 'string';
   readonly valueName?: string;
   readonly choices?: readonly string[];
+  /** May be given more than once (`--tool a --tool b`); read every value with `listValue`. `values` keeps the last. */
+  readonly repeatable?: boolean;
 }
 
 export type OptionSpec = BooleanOptionSpec | StringOptionSpec;
@@ -31,6 +33,8 @@ export type OptionValues = Readonly<Record<string, string | boolean | undefined>
 
 export interface ParsedArgs {
   readonly values: OptionValues;
+  /** Every value of a `repeatable` string option, in the order given. */
+  readonly lists: Readonly<Record<string, readonly string[]>>;
   /** Positionals before `--` (after removing the command path). */
   readonly positionals: readonly string[];
   /** Everything after the first standalone `--` (passed through untouched, e.g. the remote command of exec). */
@@ -115,6 +119,7 @@ export interface ParseOptions {
 export function parseArguments(argv: readonly string[], specs: OptionSpecs, options: ParseOptions = {}): ParsedArgs {
   const skip = options.skipIndexes ?? new Set<number>();
   const values: Record<string, string | boolean | undefined> = {};
+  const lists: Record<string, string[]> = {};
   const positionals: string[] = [];
   const rest: string[] = [];
   let terminated = false;
@@ -153,13 +158,14 @@ export function parseArguments(argv: readonly string[], specs: OptionSpecs, opti
       });
     }
     values[token.name] = token.value;
+    if (spec.repeatable === true) (lists[token.name] ??= []).push(token.value);
   }
 
   if (options.maxPositionals !== undefined && positionals.length > options.maxPositionals) {
     const extra = positionals[options.maxPositionals] ?? '';
     throw cliError('UNEXPECTED_ARGUMENT', { argument: extra });
   }
-  return { values, positionals, rest };
+  return { values, lists, positionals, rest };
 }
 
 const SECRET_FLAG = /^--?api[-_]?key(=.*)?$/i;
@@ -181,6 +187,11 @@ export function assertNoSecretsInArgv(argv: readonly string[], specs: OptionSpec
 export function stringValue(values: OptionValues, name: string): string | undefined {
   const value = values[name];
   return typeof value === 'string' ? value : undefined;
+}
+
+/** All values of a repeatable string option (empty when it was not given). */
+export function listValue(args: Pick<ParsedArgs, 'lists'>, name: string): readonly string[] {
+  return args.lists[name] ?? [];
 }
 
 export function booleanValue(values: OptionValues, name: string): boolean {

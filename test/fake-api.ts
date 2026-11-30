@@ -26,6 +26,40 @@ export interface FakeMachine {
   sourceSnapshotId: string | null;
 }
 
+export interface FakeSnapshot {
+  snapshotId: string;
+  name: string;
+  ref: string;
+  status: 'pending' | 'creating' | 'ready' | 'failed';
+  statusReason: string | null;
+  sourceMachine: { sandboxId: string; name: string };
+  templateCode: string | null;
+  imageKind: 'terminal' | 'desktop';
+  sizeBytes: string | null;
+  createdAt: string;
+  readyAt: string | null;
+}
+
+let snapshotCounter = 0;
+export function fakeSnapshot(overrides: Partial<FakeSnapshot> = {}): FakeSnapshot {
+  snapshotCounter += 1;
+  const name = overrides.name ?? 'web-ilk';
+  return {
+    snapshotId: `snp_00000000-0000-4000-8000-${String(snapshotCounter).padStart(12, '0')}`,
+    name,
+    ref: `s:${name}`,
+    status: 'ready',
+    statusReason: null,
+    sourceMachine: { sandboxId: 'sbx_00000000-0000-4000-8000-0000000000aa', name: 'web' },
+    templateCode: 'standard',
+    imageKind: 'terminal',
+    sizeBytes: '1073741824',
+    createdAt: '2026-11-29T10:00:00.000Z',
+    readyAt: '2026-11-29T10:02:00.000Z',
+    ...overrides,
+  };
+}
+
 export interface RecordedRequest {
   method: string;
   url: string;
@@ -51,7 +85,29 @@ export interface FakeApiOptions {
   quotaFullDetailed?: { paymentsEnabled: boolean };
   /** The plan allows auto-pause off (else 403 AUTO_PAUSE_REQUIRED); idle bounds 5..15 like the free beta. */
   autoPauseOptional?: boolean;
+  /** Credit balance overview served at GET /credits (default: a healthy balance). */
+  credit?: Record<string, unknown>;
+  /** Ledger rows served at GET /credits/ledger (newest first; `limit` is honoured). */
+  ledger?: Array<Record<string, unknown>>;
+  /** Reject creates with 402 CREDIT_INSUFFICIENT. */
+  creditExhausted?: boolean;
+  /** Snapshots taken with POST /snapshots go pending → creating → ready (or failed) over the next GET /snapshots calls. */
+  snapshotEnds?: 'ready' | 'failed';
+  /** Reject POST /snapshots with 402 PLAN_LIMIT_SNAPSHOTS. */
+  snapshotLimitFull?: boolean;
 }
+
+/** GET /credits body (kuruş); mirrors the server's CreditOverview. */
+export const CREDIT = {
+  balanceKurus: 123450,
+  state: 'ok',
+  cycleBaseKurus: 200000,
+  usedPercent: 38.3,
+  burnRateKurusPerHour: 1250,
+  estimatedRemainingMinutes: 5926,
+  expiringLots: [{ source: 'beta', remainingKurus: 50000, amountKurus: 100000, expiresAt: '2026-12-10T00:00:00.000Z' }],
+  enforced: true,
+};
 
 let counter = 0;
 export function fakeId(): string {
@@ -153,6 +209,7 @@ export const ME = {
     code: 'free',
     name: 'Ücretsiz',
     tier: 'free' as const,
+    package: null,
     source: 'free_default' as const,
     expiresAt: null,
     limits: {
@@ -177,6 +234,7 @@ export const ME = {
   auth: { type: 'api_key' as const, apiKey: { id: 'key_1', name: 'dizüstü' } },
   // Always false for API keys (operator console visibility, sessions only).
   platformOperator: false,
+  credit: null,
   // The CLI never blocks on it (API keys keep working, with a Warning header on writes).
   consentRequired: false,
 };
@@ -226,6 +284,9 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 export class FakeApi {
   readonly requests: RecordedRequest[] = [];
   machines: FakeMachine[] = [];
+  snapshots: FakeSnapshot[] = [];
+  /** Snapshots taken through POST /snapshots; only these advance on list calls. */
+  private readonly inFlight = new Set<string>();
   private server: Server | undefined;
   private generatedRejected = 0;
   url = '';
@@ -250,6 +311,60 @@ export class FakeApi {
     return this.requests.map((r) => `${r.method} ${r.url}`);
   }
 
+  private handleSnapshots(
+    method: string,
+    segments: string[],
+    url: URL,
+    body: unknown,
+    res: ServerResponse,
+  ): void {
+    if (segments.length === 1 && method === 'GET') {
+      // Snapshots still in flight advance one step per list call.
+      for (const s of this.snapshots.filter((x) => this.inFlight.has(x.snapshotId))) {
+        if (s.status === 'pending') s.status = 'creating';
+        else if (s.status === 'creating') {
+          s.status = this.options.snapshotEnds ?? 'ready';
+          s.statusReason = s.status === 'failed' ? 'driver_error' : null;
+        }
+      }
+      const search = url.searchParams.get('search');
+      const filtered = this.snapshots.filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? '20'), this.options.pageCap ?? 100);
+      return send(res, 200, {
+        data: filtered.slice((page - 1) * limit, page * limit),
+        pagination: { page, limit, total: filtered.length, totalPages: Math.ceil(filtered.length / limit) },
+        meta: { timestamp: 'x' },
+      });
+    }
+    if (segments.length === 1 && method === 'POST') {
+      const input = body as Record<string, unknown>;
+      if (this.options.snapshotLimitFull) return error(res, 402, 'PLAN_LIMIT_SNAPSHOTS', 'server text');
+      const machine = this.machines.find((m) => m.sandboxId === input.sandboxId);
+      if (!machine) return error(res, 404, 'SANDBOX_NOT_FOUND', 'Machine not found');
+      if (this.snapshots.some((s) => s.name === input.name)) return error(res, 409, 'NAME_TAKEN');
+      const snapshot = fakeSnapshot({
+        name: String(input.name),
+        status: 'pending',
+        sizeBytes: null,
+        readyAt: null,
+        sourceMachine: { sandboxId: machine.sandboxId, name: machine.name },
+      });
+      this.snapshots.push(snapshot);
+      this.inFlight.add(snapshot.snapshotId);
+      return data(res, 202, snapshot);
+    }
+    if (segments.length === 2 && method === 'DELETE') {
+      const found = this.snapshots.find((s) => s.snapshotId === segments[1]);
+      if (!found) return error(res, 404, 'SNAPSHOT_NOT_FOUND', 'Snapshot not found');
+      this.snapshots = this.snapshots.filter((s) => s !== found);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    return error(res, 404, 'NOT_FOUND');
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req);
     const method = req.method ?? 'GET';
@@ -270,6 +385,12 @@ export class FakeApi {
       if (this.options.meError) return error(res, this.options.meError.status, this.options.meError.code);
       return data(res, 200, ME);
     }
+    if (method === 'GET' && url.pathname === '/credits') return data(res, 200, this.options.credit ?? CREDIT);
+    if (method === 'GET' && url.pathname === '/credits/ledger') {
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      return data(res, 200, { items: (this.options.ledger ?? []).slice(0, limit), nextCursor: null });
+    }
+    if (segments[0] === 'snapshots') return this.handleSnapshots(method, segments, url, body, res);
     if (segments[0] !== 'sandboxes') return error(res, 404, 'NOT_FOUND');
 
     if (segments.length === 1 && method === 'GET') {
@@ -291,6 +412,7 @@ export class FakeApi {
     }
     if (segments.length === 1 && method === 'POST') {
       const input = body as Record<string, unknown>;
+      if (this.options.creditExhausted) return error(res, 402, 'CREDIT_INSUFFICIENT', 'Balance is not enough');
       if (this.options.quotaFull) return error(res, 402, 'PLAN_LIMIT_MACHINES', 'Machine quota reached');
       if (this.options.quotaFullDetailed) {
         const { paymentsEnabled } = this.options.quotaFullDetailed;
@@ -317,6 +439,12 @@ export class FakeApi {
           });
         }
       }
+      if (typeof input.snapshotId === 'string') {
+        if (Array.isArray(input.tools) && input.tools.length > 0) return error(res, 400, 'TOOLS_WITH_SNAPSHOT');
+        const source = this.snapshots.find((s) => s.snapshotId === input.snapshotId);
+        if (!source) return error(res, 404, 'SNAPSHOT_NOT_FOUND', 'Snapshot not found');
+        if (source.status !== 'ready') return error(res, 409, 'SNAPSHOT_NOT_READY');
+      }
       const name = String(input.name);
       if (name.startsWith('hb-') && this.generatedRejected < (this.options.takenGeneratedNames ?? 0)) {
         this.generatedRejected += 1;
@@ -329,6 +457,7 @@ export class FakeApi {
         size,
         autoPause: input.autoPause !== false,
         templateCode: typeof input.templateCode === 'string' ? input.templateCode : 'standard',
+        sourceSnapshotId: typeof input.snapshotId === 'string' ? input.snapshotId : null,
         lastActiveAt: null,
       });
       this.machines.push(machine);
