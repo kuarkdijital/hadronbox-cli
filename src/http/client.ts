@@ -50,6 +50,8 @@ export interface ApiClientOptions {
 export interface RequestOptions {
   readonly query?: Readonly<Record<string, QueryValue>>;
   readonly body?: JsonValue;
+  /** Raw request body sent as application/octet-stream (file upload, `hb cp`); excludes `body`. */
+  readonly rawBody?: Uint8Array<ArrayBuffer>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
 }
@@ -95,17 +97,21 @@ function networkCode(error: unknown): string | undefined {
 
 /** Reads the body as UTF-8 and aborts once it exceeds `limit` bytes (RESPONSE_TOO_LARGE). */
 async function readBounded(response: Response, limit: number): Promise<string> {
+  return new TextDecoder().decode(await readBoundedBytes(response, limit));
+}
+
+/** Reads the body as bytes and aborts once it exceeds `limit` bytes (RESPONSE_TOO_LARGE). */
+async function readBoundedBytes(response: Response, limit: number): Promise<Uint8Array<ArrayBuffer>> {
   const declared = Number(response.headers.get('content-length'));
   const tooLarge = () => cliError('RESPONSE_TOO_LARGE', { limit: Math.round(limit / (1024 * 1024)) });
   if (Number.isFinite(declared) && declared > limit) {
     await response.body?.cancel();
     throw tooLarge();
   }
-  if (response.body === null) return '';
+  if (response.body === null) return new Uint8Array(0);
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
   let total = 0;
-  let text = '';
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -114,9 +120,15 @@ async function readBounded(response: Response, limit: number): Promise<string> {
       await reader.cancel();
       throw tooLarge();
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
-  return text + decoder.decode();
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 /**
@@ -186,6 +198,58 @@ export class ApiClient {
     return this.request('DELETE', path, parse, options);
   }
 
+  put<T>(path: string, parse: Parser<T>, options?: RequestOptions): Promise<T> {
+    return this.request('PUT', path, parse, options);
+  }
+
+  /**
+   * GET of a raw `application/octet-stream` answer (file download, `hb cp`). The timeout covers the whole answer, the
+   * body is read up to `limit` bytes (RESPONSE_TOO_LARGE above). Non-2xx answers are mapped like any other error.
+   */
+  async download(
+    path: string,
+    options: { query?: Readonly<Record<string, QueryValue>>; limit: number; timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    const url = this.url(path, options.query);
+    const headers: Record<string, string> = { accept: 'application/octet-stream', 'user-agent': this.userAgent };
+    if (this.options.apiKey !== undefined) headers.authorization = `Bearer ${this.options.apiKey}`;
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onCallerAbort = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    options.signal?.addEventListener('abort', onCallerAbort, { once: true });
+    const started = Date.now();
+    this.options.onDebug?.(`→ GET ${path} (download)`);
+    try {
+      let response: Response;
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        response = await this.fetchImpl(url, { method: 'GET', headers, redirect: 'manual', signal: controller.signal });
+        bytes = await readBoundedBytes(response, response.ok ? options.limit : MAX_RESPONSE_BYTES);
+      } catch (error) {
+        throw this.transportError(error, timedOut, timeoutMs, url);
+      }
+      this.options.onDebug?.(`← ${response.status} GET ${path} (${Date.now() - started} ms)`);
+      if (response.status >= 200 && response.status < 300) return bytes;
+      if (response.status >= 300 && response.status < 400) {
+        throw cliError('UNEXPECTED_RESPONSE', { status: response.status });
+      }
+      throw mapApiError({
+        status: response.status,
+        body: this.parseJson(new TextDecoder().decode(bytes), response.headers.get('content-type')),
+        retryAfter: response.headers.get('retry-after'),
+      });
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
   /** Low-level call: returns status + parsed JSON body for 2xx, throws a mapped CliError otherwise. */
   async send(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<RawResponse> {
     const url = this.url(path, options.query);
@@ -194,8 +258,11 @@ export class ApiClient {
       'user-agent': this.userAgent,
     };
     if (this.options.apiKey !== undefined) headers.authorization = `Bearer ${this.options.apiKey}`;
-    let body: string | undefined;
-    if (options.body !== undefined) {
+    let body: string | Uint8Array<ArrayBuffer> | undefined;
+    if (options.rawBody !== undefined) {
+      headers['content-type'] = 'application/octet-stream';
+      body = options.rawBody;
+    } else if (options.body !== undefined) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(options.body);
     }
@@ -250,9 +317,16 @@ export class ApiClient {
    * headers; reading the body is bounded by the caller through `options.signal`. A non-2xx answer is mapped like any
    * other error. The caller must read or cancel the returned body.
    */
-  async openStream(path: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
+  async openStream(
+    path: string,
+    options: { signal?: AbortSignal; timeoutMs?: number; headers?: Readonly<Record<string, string>> } = {},
+  ): Promise<Response> {
     const url = this.url(path);
-    const headers: Record<string, string> = { accept: 'text/event-stream', 'user-agent': this.userAgent };
+    const headers: Record<string, string> = {
+      ...options.headers,
+      accept: 'text/event-stream',
+      'user-agent': this.userAgent,
+    };
     if (this.options.apiKey !== undefined) headers.authorization = `Bearer ${this.options.apiKey}`;
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     const controller = new AbortController();

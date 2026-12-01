@@ -2,6 +2,14 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [0.3.0] - 2026-12-01
+
+- **`hb sh <ad> [-- <komut>]`:** Makinede etkileşimli terminal açar (panel terminaliyle aynı oturum). Ctrl+C dahil tüm tuşlar makineye gider, pencere boyutu makineye bildirilir; CLI uzaktaki kabuğun ya da komutun çıkış koduyla biter (sinyalle ölümde 128 + sinyal). Bağlantı koparsa iki dakikaya kadar yeniden bağlanır; duraklatılmış makine devam ettirilir. Çıkışta oturum kapatılır. Node.js 22 veya üstü ister.
+- **`hb cp [-r] <kaynak> <hedef>`:** Bilgisayarla makine (`<makine>:<yol>`, `/workspace` içi) arasında dosyaları bayt bayt kopyalar; `-r` dizini `tar` ile taşır. Dosya başına sınır 100 MB (bazı makinelerde geçici olarak 8 MB; aşılırsa CLI geçerli sınırı söyler). Makine çalışıyor olmalıdır.
+- **`hb exec`:** Çıktı birebir aktarılır (düz `\n` metni artık satır sonuna dönüşmez). Ctrl+C, CLI çıkmadan önce makinedeki komutu da durdurur (ikinci Ctrl+C hemen çıkar; çıkış kodu yine 130).
+- **Hata kodları:** `sh` için `SH_*` ve `TERMINAL_*`, `cp` için `CP_*` kodları eklendi; terminal sınırı mesajı açık bir oturumu kapatmayı önerir.
+- **Bilinen sınırlar:** `hb sh` stdin'in terminal olmasını ister (betiklerde `hb exec`), `--json` yok. `hb cp` ve `exec` iptali güncel API'yi ister.
+
 ## [0.2.0] - 2026-11-30
 
 - **`hb exec <ad> -- <komut>`:** Makinede komut çalıştırır; çıktıyı canlı akıtır ve uzak komutun çıkış koduyla biter (CI adımları için). `--timeout <sn>` (1–3600), `--json`.

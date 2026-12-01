@@ -1,9 +1,16 @@
 import { stringValue } from '../args/parse';
-import { parseExecStarted, readEvents } from '../api/exec';
+import {
+  parseExecCancelled,
+  parseExecStarted,
+  readEvents,
+  SSE_DATA_ENCODING_HEADER,
+  streamEncoding,
+} from '../api/exec';
 import { resolveMachine } from '../api/resolve-machine';
-import { CliError, cliError } from '../errors/cli-error';
+import { CliError, cliError, toCliError } from '../errors/cli-error';
 import { remoteExitCode } from '../errors/exit-codes';
-import { apiPath } from '../http/client';
+import { apiPath, type ApiClient } from '../http/client';
+import type { Localized } from '../i18n';
 import type { CommandContext, CommandSpec } from './types';
 
 /** Largest `--timeout` in seconds (the API caps a command at 1 hour). */
@@ -38,6 +45,28 @@ function timeoutSeconds(ctx: CommandContext): number | undefined {
   return Number(raw);
 }
 
+/** Longest wait for the cancel call on Ctrl+C (the CLI's own cleanup budget is a bit longer). */
+const CANCEL_TIMEOUT_MS = 2500;
+
+const CANCELLED: Localized = { tr: 'Makinedeki komut durduruldu.', en: 'The command in the machine was stopped.' };
+
+/**
+ * Ctrl+C: asks the API to stop the remote command (its process group is killed in the machine). Best effort: an API
+ * without the cancel route (404) or a network error leaves the command running, as before.
+ */
+async function cancelRemote(ctx: CommandContext, api: ApiClient, sandboxId: string, executionId: string): Promise<void> {
+  try {
+    const result = await api.post(
+      apiPath`/sandboxes/${sandboxId}/executions/${executionId}/cancel`,
+      parseExecCancelled,
+      { timeoutMs: CANCEL_TIMEOUT_MS },
+    );
+    if (result.cancelled) ctx.out.info(CANCELLED[ctx.lang]);
+  } catch (error) {
+    ctx.out.debug(`exec cancel failed: ${toCliError(error).code}`);
+  }
+}
+
 function isAbort(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
@@ -55,8 +84,8 @@ export const execCommand: CommandSpec = {
     'hb exec web --json -- uname -a',
   ],
   notes: {
-    tr: 'Tek argüman kabuk satırı sayılır; birden çok argüman olduğu gibi (tırnaklanarak) iletilir. Çıkış kodu uzak komutunkidir; CLI tarafındaki hatalar 125 ile biter (ayrıntı: --json, details.cliExitCode). stdin iletilmez.',
-    en: 'A single argument is a shell line; several arguments are passed as written (quoted). The exit code is the remote command’s; CLI-side failures exit 125 (see --json, details.cliExitCode). stdin is not forwarded.',
+    tr: 'Tek argüman kabuk satırı sayılır; birden çok argüman olduğu gibi (tırnaklanarak) iletilir. Çıkış kodu uzak komutunkidir; CLI tarafındaki hatalar 125 ile biter (ayrıntı: --json, details.cliExitCode). Ctrl+C makinedeki komutu da durdurur (0.3.0 ile; 130). stdin iletilmez.',
+    en: 'A single argument is a shell line; several arguments are passed as written (quoted). The exit code is the remote command’s; CLI-side failures exit 125 (see --json, details.cliExitCode). Ctrl+C also stops the command in the machine (from 0.3.0; 130). stdin is not forwarded.',
   },
   options: {
     timeout: {
@@ -87,6 +116,7 @@ export const execCommand: CommandSpec = {
       },
     });
     ctx.markRemoteStarted();
+    const removeInterrupt = ctx.onInterrupt(() => cancelRemote(ctx, api, machine.id, started.executionId));
 
     const controller = new AbortController();
     let timedOut = false;
@@ -104,11 +134,12 @@ export const execCommand: CommandSpec = {
     const captured = { stdout: '', stderr: '' };
     let exitCode: number | undefined;
     try {
+      // Exact output (a literal "\n" stays text); an older API ignores the header and the CLI reads its old form.
       const response = await api.openStream(
         apiPath`/sandboxes/${machine.id}/executions/${started.executionId}/output`,
-        { signal: controller.signal },
+        { signal: controller.signal, headers: { [SSE_DATA_ENCODING_HEADER]: 'json' } },
       );
-      for await (const event of readEvents(response.body)) {
+      for await (const event of readEvents(response.body, streamEncoding(response))) {
         if (event.type === 'stdout' || event.type === 'stderr') {
           if (ctx.out.json) {
             if (captured[event.type].length < JSON_CAPTURE_LIMIT) captured[event.type] += event.data;
@@ -130,6 +161,7 @@ export const execCommand: CommandSpec = {
       throw cliError('EXEC_STREAM_LOST', undefined, { cause: error });
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      removeInterrupt();
     }
     if (exitCode === undefined) throw cliError('EXEC_STREAM_LOST');
 

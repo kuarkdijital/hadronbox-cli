@@ -7,6 +7,7 @@ import type { ApiClient } from '../http/client';
 import type { Lang, Localized } from '../i18n';
 import type { Output } from '../output';
 import type { Prompter } from '../prompt';
+import type { SocketFactory, TerminalIO } from '../terminal/io';
 
 /** Lazily created services; a command only pays for (and can only fail on) what it uses. */
 export interface Services {
@@ -37,6 +38,17 @@ export interface CommandContext {
   readonly prompt: Prompter;
   /** exec/sh: the remote process is running from now on (see CommandSpec.passthroughExit). */
   markRemoteStarted(): void;
+  /**
+   * exec: work to do on Ctrl+C (SIGINT) before the CLI exits with 130 — e.g. stop the remote command. Bounded (a few
+   * seconds) and best effort; returns the function that removes it again.
+   */
+  onInterrupt(handler: () => Promise<void>): () => void;
+  /** sh: the local terminal (undefined when the runner has none, e.g. tests that do not need it). */
+  readonly terminal?: TerminalIO;
+  /** sh: WebSocket constructor (Node ≥ 22 global); null when the runtime has none. */
+  readonly createSocket: SocketFactory | null;
+  /** Node.js version of the runtime (for messages). */
+  readonly nodeVersion: string;
 }
 
 export interface CommandSpec {

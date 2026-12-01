@@ -109,10 +109,54 @@ hb exec web --timeout 60 -- "npm test | tail -20"
   stdin iletilmez; komut en çok 4000 karakter olabilir.
 - `--timeout <sn>` (1–3600) komutu makinede sonlandırır; CLI bunu 125 + `reason: timeout` ile bildirir.
 - API anahtarının `machines:exec` kapsamı gerekir. Yoğun sunucuda `SANDBOX_HOST_BUSY` gelirse bir süre sonra tekrar dene.
+- Çıktı birebir aktarılır: metindeki `\n` gibi ters eğik çizgiler satır sonuna dönüşmez (0.3.0 ve güncel API ile;
+  eski API'de eski kaçış biçimi okunur).
 
-## Bakiye (`hb credits`, sonraki sürüm)
+## Etkileşimli terminal (`hb sh`)
 
-Bu komut CLI'ın sonraki sürümüyle gelir; şu an yayındaki sürümde yok. Bakiyeni şimdilik panelden görürsün: https://hadronbox.tr/panel/bakiye
+```sh
+hb sh <ad> [-- <komut> [argüman...]]
+hb sh web                     # makinede giriş kabuğu
+hb sh web -- htop             # kabuk yerine bir komut
+```
+
+- Panel terminaliyle aynı terminal oturumunu açar (PTY). Yerel terminal ham kipe (raw) geçer: Ctrl+C, Ctrl+D ve
+  tüm tuşlar makineye gider; kabuktan `exit` ile çıkarsın. Pencere boyutu değişince (SIGWINCH) makineye bildirilir.
+- CLI, uzaktaki kabuğun ya da komutun çıkış koduyla biter (sinyalle ölümde 128 + sinyal). CLI tarafındaki hatalar
+  125 ile biter (aşağıda "Uzak komut çıkış kodları").
+- Çıkışta (normal çıkış, hata, SIGTERM/SIGHUP) oturum API'de kapatılır; böylece paketindeki eşzamanlı terminal
+  sınırından hemen düşer. Sınır doluysa `PLAN_LIMIT_TERMINALS` (çıkış 125, sınıf 5) döner: açık bir oturumu
+  (panel sekmesi ya da başka bir `hb sh`) kapat.
+- Bağlantı koparsa CLI iki dakikaya kadar yeniden bağlanır ve kaldığı yerden devam eder. Duraklatılmış makine
+  oturum açılırken devam ettirilir (bakiye yetmezse `CREDIT_INSUFFICIENT`).
+- stdin bir terminal olmalıdır; değilse `SH_REQUIRES_TTY` döner (tek komut için `hb exec`). `--json` desteklenmez.
+- Node.js 22 veya üstü gerekir (yerleşik WebSocket); Node.js 20'de `SH_WEBSOCKET_UNAVAILABLE` döner, diğer
+  komutlar çalışır. API anahtarının `machines:exec` kapsamı gerekir.
+
+## Dosya kopyalama (`hb cp`, 0.3.0)
+
+```sh
+hb cp [-r] <kaynak> <hedef>
+hb cp ./main.py web:src/                  # bilgisayardan makineye (src/ dizinine)
+hb cp web:/workspace/out/rapor.pdf ./     # makineden bilgisayara
+hb cp -r ./proje web:                     # dizin → /workspace/proje
+hb cp -r web:dist ./dist                  # makinedeki dizin → yerel dizin
+```
+
+- Taraflardan tam olarak biri `<makine>:<yol>` olmalıdır. Makine yolu `/workspace` içindedir: göreli yaz ya da
+  `/workspace/` ile başlat; başka mutlak yollar ve `~` reddedilir (`CP_REMOTE_PATH_OUTSIDE_WORKSPACE`).
+- Hedef `/` ile bitiyorsa ya da var olan bir dizinse dosya kendi adıyla içine kopyalanır; var olan dosyanın üzerine
+  yazılır. İndirilen dosya önce geçici bir dosyaya yazılıp yerine taşınır (yarım dosya kalmaz).
+- Sınır: dosya başına 100 MB (henüz güncellenmemiş bir sunucudaki makinede 8 MB; hata mesajı geçerli sınırı söyler).
+  `-r` dizini `tar` ile sıkıştırıp tek parça taşır; sıkıştırılmış hâli aynı sınıra kadar olabilir ve bilgisayarında
+  `tar` gerekir (Linux, macOS, Windows 10+ ile gelir).
+- Makine çalışıyor olmalıdır; duraklatılmışsa `CP_MACHINE_NOT_RUNNING` (çıkış 6) döner: `hb resume <ad>`.
+- API anahtarının `machines:exec` kapsamı gerekir. API anahtarıyla yapılan aktarımlar denetim kaydına bayt sayısıyla
+  yazılır (yol ve içerik yazılmaz).
+
+## Bakiye (`hb credits`)
+
+Bakiyeni bu komutla görürsün; panelden de bakabilirsin: https://hadronbox.tr/panel/bakiye
 
 ```sh
 hb credits                  # bakiye, durum, saatlik harcama, tahmini kalan süre, yakında dolacak paketler
@@ -136,7 +180,7 @@ hb ports token <ad> <port> [--ttl <sn>]         # özel port için erişim anaht
 - `expose` ve `token` için `machines:manage` kapsamı gerekir. Ayrılmış portlar (52, 5900–5999, 6080, 8052)
   `PORT_RESERVED`, plan sınırı `PLAN_LIMIT_PORTS`, zaten açık port `PORT_ALREADY_EXPOSED` döner.
 
-## Snapshot'lar (`hb snapshots`, sonraki sürüm)
+## Snapshot'lar (`hb snapshots`)
 
 ```sh
 hb snapshots ls                                   # ad, durum, boyut, kaynak makine
@@ -150,9 +194,9 @@ hb machines create [ad] --from-snapshot <id|ad>   # snapshot'tan makine aç (--t
 - Hata kodları: `PLAN_LIMIT_SNAPSHOTS` (çıkış 5), `SNAPSHOT_NOT_FOUND` (4), `SNAPSHOT_NOT_READY` (6),
   `SNAPSHOTS_UNAVAILABLE` (snapshot alma kapalıyken), `--wait` sonunda başarısızlık için `SNAPSHOT_FAILED` (6).
 
-## Makine araçları (`hb tools`, sonraki sürüm)
+## Makine araçları (`hb tools`)
 
-Bu komutlar CLI'ın sonraki sürümüyle gelir; şu an yayındaki sürümde yok.
+Araçları makine oluştururken `--tool` ile seçersin; çalışan makineye `hb tools add` ile sonradan ekleyebilirsin.
 
 ```sh
 hb machines create web --tool claude-code --tool node   # araçlarla oluştur (--tool tekrarlanabilir)
@@ -177,11 +221,11 @@ hb config set apiUrl http://127.0.0.1:3000 --profile dev
 hb config unset lang               # varsayılana dön
 ```
 
-| Ayar      | Kapsam     | Geçerli değer                                              | Öncelik (yüksekten düşüğe)                                  |
-| --------- | ---------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
-| `apiUrl`  | profil     | `https://…` (`http://` yalnız localhost); kimlik, sorgu, parça yok | `HADRONBOX_API_URL` > `config.json` > `https://api.hadronbox.tr` |
-| `lang`    | profil     | `tr`, `en`                                                 | `--lang` > `HADRONBOX_LANG` > `config.json` > `tr`          |
-| `profile` | genel      | profil adı (`[a-z0-9][a-z0-9_-]{0,31}`)                    | `--profile` > `HADRONBOX_PROFILE` > `config.json` > `default` |
+| Ayar      | Kapsam | Geçerli değer                                                      | Öncelik (yüksekten düşüğe)                                       |
+| --------- | ------ | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `apiUrl`  | profil | `https://…` (`http://` yalnız localhost); kimlik, sorgu, parça yok | `HADRONBOX_API_URL` > `config.json` > `https://api.hadronbox.tr` |
+| `lang`    | profil | `tr`, `en`                                                         | `--lang` > `HADRONBOX_LANG` > `config.json` > `tr`               |
+| `profile` | genel  | profil adı (`[a-z0-9][a-z0-9_-]{0,31}`)                            | `--profile` > `HADRONBOX_PROFILE` > `config.json` > `default`    |
 
 - `get` komutun şu an kullanacağı değeri yazar; `--json` `{ key, value, source, stored }` verir (`source`: `flag`, `env`,
   `profile`, `default`). `apiUrl` ve `lang` için `--profile` ile başka bir profil seçilir.
@@ -278,16 +322,16 @@ Anahtar zinciri:
 | 6   | INVALID_STATE      | 409, `INVALID_STATE`, `NAME_TAKEN`                                                                                                                             |
 | 7   | NETWORK            | Bağlantı hatası, zaman aşımı, 408, 429 (`RATE_LIMITED`), 502/503/504 (`SERVICE_UNAVAILABLE`)                                                                   |
 | 8   | CLI_UPGRADE        | 426 / `CLI_UPGRADE_REQUIRED`: bu CLI sürümü artık desteklenmiyor (`npx hadronbox@latest`)                                                                      |
-| 125 | REMOTE_NOT_STARTED | Yalnız `exec`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                     |
+| 125 | REMOTE_NOT_STARTED | `exec` / `sh`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                         |
 | 130 | INTERRUPTED        | Ctrl+C / SIGINT                                                                                                                                                |
 
 Eşleme kuralı: önce API kodu belirleyicidir (`PLAN_LIMIT_*` her zaman 5 döner), API kodu yoksa HTTP durumu
 kullanılır. Bu değerler herkese açık bir sözleşmedir. Mevcut kodların numarası hiçbir zaman değiştirilmez
 ve yeniden kullanılmaz. Yeni kodlar 9 ile 124 arasından seçilir.
 
-### Uzak komut çıkış kodları (`exec`)
+### Uzak komut çıkış kodları (`exec`, `sh`)
 
-Kurallar `exec` için bugün geçerlidir. CLI'da etkileşimli terminal komutu (`sh`) yoktur; terminali panelden aç.
+Kurallar `exec` ve `sh` için geçerlidir (`sh` için `--json` yok; ayrıntılar yalnız `exec --json` çıktısında).
 
 - Uzak komut bitince CLI onun çıkış kodunu (0–255) olduğu gibi döndürür. Süreç bir sinyalle ölürse
   `128 + sinyal numarası` döner (örneğin SIGKILL için 137).
@@ -297,8 +341,8 @@ Kurallar `exec` için bugün geçerlidir. CLI'da etkileşimli terminal komutu (`
   - `remoteStarted`: uzak komut başlamış mıydı;
   - `reason`: `not_started` (makine bulunamadı, kota, giriş yok, ağ…), `session_lost` (komut başladıktan sonra
     çıktı akışı koptu) ya da `timeout` (`exec --timeout` aşıldı; `code: TIMEOUT`).
-- Ctrl+C 130 döner. API'de çalışan bir komutu sonlandıran bir uç nokta yok: CLI çıktıyı izlemeyi bırakır, komut
-  makinede çalışmayı sürdürebilir (`--timeout` ile süre sınırı koy).
+- Ctrl+C 130 döner. 0.3.0 ile `hb exec` çıkmadan önce makinedeki komutu da durdurur (en çok birkaç saniye bekler;
+  ikinci Ctrl+C hemen çıkar). Daha eski CLI ya da API'de komut makinede sürebilir (`--timeout` ile süre sınırı koy).
 - Otomasyon için `--json` kullan. Bir CLI hatası her zaman `"error"` alanı olan tek bir belge üretir. `exec --json`
   başarıda `{ "executionId", "exitCode", "stdout", "stderr" }` belgesini yazar (komut bitince, akış olarak değil).
 - Uygulama: `remoteExitCode()` (`src/errors/exit-codes.ts`), `toRemoteSetupError()` (`src/errors/cli-error.ts`).

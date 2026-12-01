@@ -210,6 +210,114 @@ export const CLI_ERRORS = {
     tr: 'Komut çıktısı beklenmedik biçimde kesildi; komut makinede çalışmaya devam etmiş olabilir.',
     en: 'The command output stream was cut off unexpectedly; the command may still be running in the machine.',
   },
+  // sh: stdin must be a terminal (raw mode, keystrokes).
+  SH_REQUIRES_TTY: {
+    exit: ExitCode.USAGE,
+    tr: 'hb sh etkileşimli bir terminal ister; stdin bir terminal değil. Tek bir komut çalıştırmak için: hb exec <ad> -- <komut>',
+    en: 'hb sh needs an interactive terminal; stdin is not a terminal. To run a single command: hb exec <name> -- <command>',
+  },
+  // cp: file copy between this computer and a machine.
+  CP_NEEDS_ONE_REMOTE: {
+    exit: ExitCode.USAGE,
+    tr: 'hb cp tam olarak bir makine yolu ister (<makine>:<yol>): hb cp ./dosya web:dizin/ ya da hb cp web:dosya ./',
+    en: 'hb cp needs exactly one machine path (<machine>:<path>): hb cp ./file web:dir/ or hb cp web:file ./',
+  },
+  CP_REMOTE_PATH_OUTSIDE_WORKSPACE: {
+    exit: ExitCode.USAGE,
+    tr: 'Makine yolu /workspace içinde olmalı: {path}. Göreli yaz (web:proje/a.txt) ya da /workspace/ ile başlat.',
+    en: 'The machine path must be inside /workspace: {path}. Write it relative (web:project/a.txt) or start it with /workspace/.',
+  },
+  CP_IS_DIRECTORY: {
+    exit: ExitCode.USAGE,
+    tr: '{path} bir dizin; dizin kopyalamak için -r kullan.',
+    en: '{path} is a directory; use -r to copy a directory.',
+  },
+  CP_NOT_A_DIRECTORY: {
+    exit: ExitCode.USAGE,
+    tr: '-r bir dizin bekliyor: {path}',
+    en: '-r expects a directory: {path}',
+  },
+  CP_LOCAL_NOT_FOUND: {
+    exit: ExitCode.NOT_FOUND,
+    tr: 'Yerel dosya ya da dizin bulunamadı: {path}',
+    en: 'Local file or directory not found: {path}',
+  },
+  CP_LOCAL_WRITE_FAILED: {
+    exit: ExitCode.GENERAL,
+    tr: 'Yerel hedefe yazılamadı: {path} ({reason})',
+    en: 'Could not write the local target: {path} ({reason})',
+  },
+  CP_FILE_TOO_LARGE: {
+    exit: ExitCode.USAGE,
+    tr: 'Dosya {limit} MB sınırını aşıyor ({size} MB). Daha büyük dosyalar için makinede git, curl ya da paket yöneticisi kullan.',
+    en: 'The file exceeds the {limit} MB limit ({size} MB). For larger files use git, curl or a package manager in the machine.',
+  },
+  CP_ARCHIVE_TOO_LARGE: {
+    exit: ExitCode.USAGE,
+    tr: 'Dizin sıkıştırılmış hâliyle {limit} MB sınırını aşıyor. Daha küçük parçalar halinde kopyala ya da makinede git kullan.',
+    en: 'The compressed directory exceeds the {limit} MB limit. Copy it in smaller parts or use git in the machine.',
+  },
+  CP_MACHINE_NOT_RUNNING: {
+    exit: ExitCode.INVALID_STATE,
+    tr: '{name} makinesi çalışmıyor (durum: {status}). Önce devam ettir: hb resume {name}',
+    en: 'Machine {name} is not running (status: {status}). Resume it first: hb resume {name}',
+  },
+  CP_TAR_UNAVAILABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'Dizin kopyalamak (-r) için bilgisayarında tar komutu gerekir; bulunamadı.',
+    en: 'Copying a directory (-r) needs the tar command on this computer; it was not found.',
+  },
+  CP_TAR_FAILED: {
+    exit: ExitCode.GENERAL,
+    tr: 'tar başarısız oldu ({side}): {detail}',
+    en: 'tar failed ({side}): {detail}',
+  },
+  // sh: no built-in WebSocket (Node 20 without --experimental-websocket).
+  SH_WEBSOCKET_UNAVAILABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'hb sh için Node.js 22 veya üstü gerekir (yerleşik WebSocket; şu an {current}). Diğer komutlar bu sürümle çalışır.',
+    en: 'hb sh needs Node.js 22 or newer (built-in WebSocket; current {current}). The other commands work with this version.',
+  },
+  TERMINAL_BAD_WS_URL: {
+    exit: ExitCode.GENERAL,
+    tr: 'Sunucu geçersiz bir terminal adresi döndürdü; bağlantı kurulmadı.',
+    en: 'The server returned an invalid terminal address; no connection was made.',
+  },
+  TERMINAL_CONNECTION_LOST: {
+    exit: ExitCode.NETWORK,
+    tr: 'Terminal bağlantısı koptu ve iki dakika içinde yeniden kurulamadı. Makinede çalışan komutlar sonlanmış olabilir; tekrar bağlanmak için hb sh komutunu yeniden çalıştır.',
+    en: 'The terminal connection dropped and could not be restored within two minutes. Commands running in the machine may have ended; run hb sh again to reconnect.',
+  },
+  TERMINAL_SESSION_ENDED: {
+    exit: ExitCode.GENERAL,
+    tr: 'Terminal oturumu sona erdi (panelden ya da başka bir yerden kapatıldı veya süresi doldu).',
+    en: 'The terminal session ended (closed from the panel or elsewhere, or it expired).',
+  },
+  TERMINAL_MAX_DURATION: {
+    exit: ExitCode.GENERAL,
+    tr: 'Terminal oturumu azami süreye ulaştı ve kapatıldı. Yeni oturum için hb sh komutunu tekrar çalıştır.',
+    en: 'The terminal session reached its maximum duration and was closed. Run hb sh again for a new session.',
+  },
+  TERMINAL_TAKEN_OVER: {
+    exit: ExitCode.GENERAL,
+    tr: 'Bu terminal oturumuna başka bir yerden bağlanıldı; bu bağlantı kapatıldı.',
+    en: 'This terminal session was taken over from somewhere else; this connection was closed.',
+  },
+  TERMINAL_CONNECTION_LIMIT: {
+    exit: ExitCode.NETWORK,
+    tr: 'Terminal bağlantı sınırına ulaşıldı. Biraz bekleyip tekrar dene.',
+    en: 'The terminal connection limit was reached. Wait a little and try again.',
+  },
+  TERMINAL_UNAUTHORIZED: {
+    exit: ExitCode.AUTH,
+    tr: 'Terminal bağlantı izni doğrulanamadı. Tekrar dene; sorun sürerse API anahtarının machines:exec kapsamı olduğundan emin ol.',
+    en: 'The terminal connection could not be authorized. Try again; if it persists make sure the API key has the machines:exec scope.',
+  },
+  TERMINAL_CLOSED: {
+    exit: ExitCode.GENERAL,
+    tr: 'Terminal bağlantısı beklenmedik biçimde kapandı (kod {code}).',
+    en: 'The terminal connection closed unexpectedly (code {code}).',
+  },
   SERVER_ERROR: {
     exit: ExitCode.GENERAL,
     tr: 'Sunucu hatası (HTTP {status}). Sorun sürerse destekle iletişime geç.',
@@ -385,7 +493,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     en: 'Terminal session not found or already ended.',
   },
   PLAN_LIMIT_TERMINALS: {
-    tr: 'Eşzamanlı terminal oturumu sınırına ulaştın. Açık bir oturumu kapatıp tekrar dene.',
+    tr: 'Eşzamanlı terminal oturumu sınırına ulaştın. Açık bir oturumu (panel sekmesi ya da başka bir hb sh) kapatıp tekrar dene.',
     en: 'You reached the concurrent terminal session limit. Close an open session and try again.',
   },
   CREDIT_INSUFFICIENT: {
