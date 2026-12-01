@@ -66,7 +66,8 @@ export class Output {
 
   /**
    * Remote command output (exec): written as is, without redaction or a trailing newline. It is the user's own data
-   * and is passed on unchanged. Known limit: the API escapes line breaks in the stream as the two characters `\n`, so a literal "\n" text in the output comes back as a line break.
+   * and is passed on unchanged (exact since the API sends JSON-encoded stream data; with an older API a literal "\n" text
+   * in the output still comes back as a line break).
    */
   raw(target: 'stdout' | 'stderr', chunk: string): void {
     this.options[target].write(chunk);

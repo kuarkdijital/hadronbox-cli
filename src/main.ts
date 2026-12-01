@@ -26,6 +26,7 @@ import { ApiClient, type FetchLike } from './http/client';
 import { DEFAULT_LANG, isLang, type Lang, type Localized } from './i18n';
 import { Output, shouldUseColor, type Writer } from './output';
 import type { Prompter } from './prompt';
+import { globalSocketFactory, type SocketFactory, type TerminalIO } from './terminal/io';
 
 export interface MainIO {
   readonly argv: readonly string[];
@@ -42,6 +43,10 @@ export interface MainIO {
   readonly prompter?: Prompter;
   /** Reads a piped stdin completely (bin: process.stdin). */
   readonly readStdin?: () => Promise<string>;
+  /** `hb sh`: the local terminal (bin: process stdin/stdout/signals). */
+  readonly terminal?: TerminalIO;
+  /** `hb sh`: WebSocket factory; default the runtime's global WebSocket (null when missing). */
+  readonly createSocket?: SocketFactory | null;
 }
 
 const noPrompter: Prompter = {
@@ -152,6 +157,9 @@ function resolveCommandPath(argv: readonly string[], commands: readonly CommandS
 }
 
 /** `--json` anywhere before `--`, also when its value is malformed (`--json=1`), selects JSON error output. */
+/** Longest wait for a command's Ctrl+C cleanup (one API call) before the CLI exits anyway; a second Ctrl+C kills at once. */
+export const INTERRUPT_CLEANUP_MS = 3000;
+
 function wantsJson(argv: readonly string[]): boolean {
   const end = terminatorIndex(argv, GLOBAL_OPTIONS);
   const checked = end === -1 ? argv : argv.slice(0, end);
@@ -170,6 +178,8 @@ export class Cli {
   private readonly langIsExplicit: boolean;
   private passthrough = false;
   private remoteStarted = false;
+  /** Set by a command (hb exec) that must undo remote work on Ctrl+C before the CLI exits. */
+  private interruptHandler: (() => Promise<void>) | null = null;
 
   constructor(private readonly io: MainIO) {
     this.commands = io.commands ?? COMMANDS;
@@ -208,6 +218,28 @@ export class Cli {
   /** SIGINT before a command installed its own handler. */
   interrupt(): number {
     return this.fail(cliError('INTERRUPTED'));
+  }
+
+  /**
+   * SIGINT while a command registered remote cleanup (ctx.onInterrupt, e.g. hb exec cancelling the remote command):
+   * the cleanup, bounded by INTERRUPT_CLEANUP_MS and never throwing; null when nothing is registered (exit at once).
+   */
+  interruptCleanup(): Promise<void> | null {
+    const handler = this.interruptHandler;
+    if (handler === null) return null;
+    this.interruptHandler = null;
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, INTERRUPT_CLEANUP_MS);
+      timer.unref?.();
+      handler()
+        .catch((error: unknown) => {
+          this.out.debug(`interrupt cleanup failed: ${toCliError(error).code}`);
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+    });
   }
 
   /** Runs the command line and returns the process exit code. Never throws. */
@@ -272,6 +304,15 @@ export class Cli {
         markRemoteStarted: () => {
           this.remoteStarted = true;
         },
+        onInterrupt: (handler) => {
+          this.interruptHandler = handler;
+          return () => {
+            if (this.interruptHandler === handler) this.interruptHandler = null;
+          };
+        },
+        terminal: io.terminal,
+        createSocket: io.createSocket === undefined ? globalSocketFactory() : io.createSocket,
+        nodeVersion: process.version,
       };
       this.passthrough = command.passthroughExit === true;
       const code = await command.run(ctx);

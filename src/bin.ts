@@ -4,6 +4,7 @@ import { ExitCode } from './errors/exit-codes';
 import { Cli } from './main';
 import { installProcessHandlers } from './process-handlers';
 import { readAllStdin, ttyPrompter } from './prompt';
+import { processTerminal } from './terminal/io';
 
 const cli = new Cli({
   argv: process.argv.slice(2),
@@ -15,6 +16,7 @@ const cli = new Cli({
   homedir: homedir(),
   prompter: ttyPrompter(process.stdin, process.stderr),
   readStdin: () => readAllStdin(process.stdin),
+  terminal: processTerminal(process.stdin, process.stdout, process),
 });
 
 /** Exit once stdout/stderr flushed (pipes are asynchronous on some platforms; a big JSON document must not be cut). */
