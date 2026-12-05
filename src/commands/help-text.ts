@@ -1,6 +1,6 @@
 import type { OptionSpec, OptionSpecs } from '../args/parse';
 import { EXIT_CODE_TABLE } from '../errors/exit-codes';
-import type { Lang } from '../i18n';
+import { localizePlaceholders, type Lang } from '../i18n';
 import type { JsonValue } from '../json';
 import { CLI_VERSION } from '../version';
 import { GLOBAL_OPTIONS } from './global-options';
@@ -52,8 +52,8 @@ export const ENV_VARS: readonly { name: string; tr: string; en: string }[] = [
   { name: 'NO_COLOR', tr: 'Renkleri kapatır', en: 'Disables colors' },
 ];
 
-function optionLabel(name: string, spec: OptionSpec): string {
-  const long = `--${name}${spec.type === 'string' ? ` <${spec.valueName ?? 'value'}>` : ''}`;
+function optionLabel(name: string, spec: OptionSpec, lang: Lang): string {
+  const long = `--${name}${spec.type === 'string' ? ` ${localizePlaceholders(`<${spec.valueName ?? 'value'}>`, lang)}` : ''}`;
   return spec.short === undefined ? `    ${long}` : `-${spec.short}, ${long}`;
 }
 
@@ -65,7 +65,7 @@ function table(rows: readonly [string, string][]): string {
 function optionRows(specs: OptionSpecs, lang: Lang): [string, string][] {
   return Object.entries(specs)
     .filter(([, spec]) => !spec.hidden)
-    .map(([name, spec]) => [optionLabel(name, spec), spec.description[lang]]);
+    .map(([name, spec]) => [optionLabel(name, spec, lang), spec.description[lang]]);
 }
 
 function commandRows(commands: readonly CommandSpec[], lang: Lang): [string, string][] {
@@ -101,7 +101,7 @@ export function renderCommandHelp(path: readonly CommandSpec[], lang: Lang): str
     `hb ${path.map((c) => c.name).join(' ')} — ${command.summary[lang]}`,
     '',
     `${T.usage[lang]}:`,
-    `  hb ${command.usage}`,
+    `  hb ${localizePlaceholders(command.usage, lang)}`,
   ];
   if (command.aliases !== undefined && command.aliases.length > 0) {
     lines.push('', `${T.aliases[lang]}: ${command.aliases.join(', ')}`);
@@ -148,7 +148,7 @@ export function commandJson(command: CommandSpec, lang: Lang): JsonValue {
     name: command.name,
     aliases: [...(command.aliases ?? [])],
     summary: command.summary[lang],
-    usage: `hb ${command.usage}`,
+    usage: `hb ${localizePlaceholders(command.usage, lang)}`,
     examples: [...command.examples],
     options: Object.entries(command.options ?? {})
       .filter(([, spec]) => !spec.hidden)

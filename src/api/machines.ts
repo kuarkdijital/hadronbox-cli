@@ -15,7 +15,14 @@ export interface Machine {
   readonly size: string | null;
   readonly vcpuCount: number | null;
   readonly memoryMib: number | null;
+  /** Temporary machine disk of the size preset (free; not the persistent /workspace). */
   readonly diskMib: number | null;
+  /** `persistent` when a persistent /workspace volume is attached; anything else reads as ephemeral. */
+  readonly workspace: 'persistent' | 'ephemeral';
+  /** Attached persistent volume size (MiB); null without one or from an older API. */
+  readonly workspaceSizeMib: number | null;
+  /** Pending grow of that volume (MiB), applied at its next cold boot; null when none. */
+  readonly workspaceRequestedSizeMib: number | null;
   readonly autoPause: boolean;
   readonly idleTimeoutMinutes: number | null;
   readonly createdAt: string;
@@ -52,6 +59,9 @@ export function parseMachine(value: unknown): Machine {
     vcpuCount: optNum(record, 'vcpuCount'),
     memoryMib: optNum(record, 'memoryMib'),
     diskMib: optNum(record, 'diskMib'),
+    workspace: record.workspace === 'persistent' ? 'persistent' : 'ephemeral',
+    workspaceSizeMib: optNum(record, 'workspaceSizeMib'),
+    workspaceRequestedSizeMib: optNum(record, 'workspaceRequestedSizeMib'),
     autoPause: bool(record, 'autoPause', true),
     idleTimeoutMinutes: optNum(record, 'idleTimeoutMinutes'),
     createdAt: str(record, 'createdAt'),

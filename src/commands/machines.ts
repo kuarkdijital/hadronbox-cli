@@ -163,8 +163,8 @@ const createCommand: CommandSpec = {
       valueName: MACHINE_SIZES.join('|'),
       choices: MACHINE_SIZES,
       description: {
-        tr: 'Boyut: small 2 vCPU/4 GiB (varsayılan), medium 4/8, large 8/16. Paketin vCPU/RAM sınırını aşan boyut reddedilir (beta paketi: small ve medium; large yok)',
-        en: 'Size: small 2 vCPU/4 GiB (default), medium 4/8, large 8/16. A size above the package vCPU/RAM limit is refused (beta package: small and medium; no large)',
+        tr: 'Boyut: small 2 vCPU/2 GiB (varsayılan), medium 2/4, large 4/8. Masaüstü şablonu en az medium ister (varsayılanı medium). Paketin vCPU/RAM sınırını aşan boyut reddedilir (beta paketi: small ve medium, en fazla 2 vCPU / 4 GiB; large yok)',
+        en: 'Size: small 2 vCPU/2 GiB (default), medium 2/4, large 4/8. The desktop template needs at least medium (its default is medium). A size above the package vCPU/RAM limit is refused (beta package: small and medium, at most 2 vCPU / 4 GiB; no large)',
       },
     },
     template: {
@@ -441,11 +441,25 @@ export function idleInfo(machine: Machine, now: number): IdleInfo {
   return { idleMinutes, autoPauseInMinutes };
 }
 
-function resourcesText(machine: Machine): string {
+function resourcesText(machine: Machine, lang: Lang): string {
+  const tr = lang === 'tr';
   const parts = [machine.size ?? '-'];
   if (machine.vcpuCount !== null) parts.push(`${machine.vcpuCount} vCPU`);
   if (machine.memoryMib !== null) parts.push(`${formatMib(machine.memoryMib)} RAM`);
-  if (machine.diskMib !== null) parts.push(`${formatMib(machine.diskMib)} disk`);
+  // The persistent /workspace size is what users care about; `diskMib` is the preset's free temporary machine disk.
+  if (machine.workspace === 'persistent' && machine.workspaceSizeMib !== null) {
+    let disk = tr
+      ? `kalıcı disk ${formatMib(machine.workspaceSizeMib)}`
+      : `persistent disk ${formatMib(machine.workspaceSizeMib)}`;
+    if (machine.workspaceRequestedSizeMib !== null) {
+      disk += tr
+        ? ` (sonraki başlatmada ${formatMib(machine.workspaceRequestedSizeMib)})`
+        : ` (${formatMib(machine.workspaceRequestedSizeMib)} at next start)`;
+    }
+    parts.push(disk);
+  } else if (machine.diskMib !== null) {
+    parts.push(tr ? `geçici disk ${formatMib(machine.diskMib)}` : `temporary disk ${formatMib(machine.diskMib)}`);
+  }
   return parts.join(' · ');
 }
 
@@ -489,7 +503,7 @@ export function renderStatus(machine: Machine, info: IdleInfo, lang: Lang): stri
     [tr ? 'Ad' : 'Name', machine.name],
     [tr ? 'Kimlik' : 'Id', machine.id],
     [tr ? 'Durum' : 'Status', status],
-    [tr ? 'Kaynaklar' : 'Resources', resourcesText(machine)],
+    [tr ? 'Kaynaklar' : 'Resources', resourcesText(machine, lang)],
     [tr ? 'Kaynak imaj' : 'Source', source],
     [tr ? 'Oluşturulma' : 'Created', formatDateTime(machine.createdAt, lang)],
     [tr ? 'Son etkinlik' : 'Last active', lastActive],

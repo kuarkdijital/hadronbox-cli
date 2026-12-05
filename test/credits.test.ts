@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatKurus } from '../src/commands/credits';
-import { CREDIT, FakeApi, type FakeApiOptions } from './fake-api';
+import { CREDIT, FakeApi, fakeMachine, type FakeApiOptions } from './fake-api';
 import { TEST_KEY, runCli, type RunResult } from './helpers';
 
 let dir: string;
@@ -122,5 +122,72 @@ describe('hb credits', () => {
     expect(r.code).toBe(5);
     expect(r.stderr).toContain('https://hadronbox.tr/panel/bakiye');
     expect(r.stderr).toContain('kod: CREDIT_INSUFFICIENT');
+  });
+});
+
+describe('hb credits budget / --machine (F7)', () => {
+  it('ls: empty state, then set creates an organization budget (TL → kuruş, defaults), set again patches', async () => {
+    await startApi();
+    const empty = await hb(['credits', 'budget']);
+    expect(empty.code).toBe(0);
+    expect(empty.stdout).toContain('Henüz bütçe yok');
+    const created = await hb(['credits', 'budget', 'set', '--limit', '1.250,50']);
+    expect(created.code, created.stderr).toBe(0);
+    expect(api.requests.at(-1)).toMatchObject({ method: 'POST', url: '/credits/budgets', body: { limitKurus: 125050 } });
+    expect(created.stdout).toContain('Bütçe eklendi (organizasyon): 1.250,50 TL / ay, uyarı %80, sınırda: duraklat');
+    const patched = await hb(['credits', 'budget', 'set', '--action', 'warn', '--warn', '90']);
+    expect(api.requests.at(-1)).toMatchObject({ method: 'PATCH', url: '/credits/budgets/bdg_1', body: { action: 'warn', warnPercent: 90 } });
+    expect(patched.stdout).toContain('güncellendi');
+    api.budgetSpentKurus = 113_000;
+    const list = await hb(['credits', 'budget', 'ls', '--lang', 'en']);
+    expect(list.stdout).toContain('organization');
+    expect(list.stdout).toContain('90%');
+    expect(list.stdout).toContain('warn only');
+    expect(list.stdout).toContain('at warning');
+    expect(JSON.parse((await hb(['credits', 'budget', 'ls', '--json'])).stdout)).toMatchObject({ items: [{ id: 'bdg_1' }] });
+  });
+
+  it('set --machine targets the machine; validation is local; rm asks for --yes when not interactive', async () => {
+    await startApi();
+    api.machines.push(fakeMachine({ name: 'web' }));
+    const id = api.machines[0]?.sandboxId as string;
+    const before = api.requests.length;
+    for (const bad of [['--limit', '0'], ['--limit', 'abc'], ['--limit', '10', '--warn', '100'], ['--limit', '10', '--action', 'stop']]) {
+      expect((await hb(['credits', 'budget', 'set', ...bad])).code).toBe(2);
+    }
+    expect(api.requests.length).toBe(before);
+    expect((await hb(['credits', 'budget', 'set', '--machine', 'web'])).code).toBe(2); // a new budget needs --limit
+    const r = await hb(['credits', 'budget', 'set', '--machine', 'web', '--limit', '50']);
+    expect(r.code, r.stderr).toBe(0);
+    expect(api.requests.at(-1)).toMatchObject({ method: 'POST', body: { sandboxId: id, limitKurus: 5000 } });
+    expect((await hb(['credits', 'budget', 'rm', '--machine', 'web'])).code).toBe(2);
+    const removed = await hb(['credits', 'budget', 'rm', '--machine', 'web', '--yes']);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(api.requests.at(-1)).toMatchObject({ method: 'DELETE', url: '/credits/budgets/bdg_1' });
+    const none = await hb(['credits', 'budget', 'rm', '--yes']);
+    expect(none.code).toBe(4);
+    expect(none.stderr).toContain('Bu hedef için bütçe yok');
+  });
+
+  it('--machine shows spend, hourly rate, current run and the machine budget', async () => {
+    await startApi();
+    api.machines.push(fakeMachine({ name: 'web' }));
+    api.budgetSpentKurus = 1234;
+    await hb(['credits', 'budget', 'set', '--machine', 'web', '--limit', '20']);
+    const r = await hb(['credits', '--machine', 'web']);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain('12,34 TL');
+    expect(r.stdout).toContain('4,80 TL');
+    expect(r.stdout).toContain('yaklaşık 6,00 TL · 1 sa 15 dk');
+    expect(r.stdout).toContain('12,34 TL / 20,00 TL (%61, duraklat)');
+    expect(api.paths().at(-1)).toMatch(/^GET \/sandboxes\/.+\/usage$/);
+  });
+
+  it('402 BUDGET_EXCEEDED exits 5 and says how to continue', async () => {
+    await startApi({ budgetExceeded: true });
+    const r = await hb(['create', 'web']);
+    expect(r.code).toBe(5);
+    expect(r.stderr).toContain('hb credits budget set');
+    expect(r.stderr).toContain('kod: BUDGET_EXCEEDED');
   });
 });

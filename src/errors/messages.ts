@@ -65,6 +65,11 @@ export const CLI_ERRORS = {
     tr: 'API anahtarı verilmedi. Anahtarı stdin ile ver (hb login --with-api-key < anahtar.txt) veya HADRONBOX_API_KEY tanımla. Anahtar oluştur: https://hadronbox.tr/panel/api-anahtarlari',
     en: 'No API key given. Pipe it on stdin (hb login --with-api-key < key.txt) or set HADRONBOX_API_KEY. Create a key: https://hadronbox.tr/panel/api-anahtarlari',
   },
+  BUDGET_NOT_SET: {
+    exit: ExitCode.NOT_FOUND,
+    tr: 'Bu hedef için bütçe yok: {target}. Bütçeleri gör: hb credits budget ls',
+    en: 'There is no budget for this target: {target}. See the budgets: hb credits budget ls',
+  },
   CONFIRMATION_REQUIRED: {
     exit: ExitCode.USAGE,
     tr: 'Bu işlem onay gerektiriyor; etkileşimsiz çalışırken --yes ekle.',
@@ -424,8 +429,8 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   // size above plan maxVcpu / maxMemoryMib. PLAN_LIMIT_SIZE_DETAILED is used when the body has
   // `details` (size, maxVcpu, maxMemoryMib, allowedSizes); this is the fallback for a body without them.
   PLAN_LIMIT_SIZE: {
-    tr: 'Seçtiğin makine boyutu paketinde açık değil. Beta paketinde small ve medium açık; large yok. --size small veya --size medium seç.',
-    en: 'The machine size you chose is not open on your package. The beta package allows small and medium; there is no large. Use --size small or --size medium.',
+    tr: 'Seçtiğin makine boyutu paketinde açık değil. Daha küçük bir boyut seç (--size small veya --size medium).',
+    en: 'The machine size you chose is not open on your package. Choose a smaller size (--size small or --size medium).',
   },
   SANDBOX_NOT_FOUND: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
   UNKNOWN_SANDBOX: { tr: 'Makine bulunamadı.', en: 'Machine not found.' },
@@ -558,6 +563,89 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Bu aracın kurulumu yeniden denenemez: deneme hakkı bitti ya da araç artık katalogda değil.',
     en: 'This tool install cannot be retried: its attempts are used up or the tool is no longer in the catalogue.',
   },
+  // Background services.
+  PLAN_LIMIT_SERVICES: {
+    tr: 'Bu makinenin servis sınırına ulaştın. Kullanmadığın bir servisi silip tekrar dene: hb services rm',
+    en: 'You reached the service limit of this machine. Delete a service you no longer use and try again: hb services rm',
+  },
+  SERVICE_NOT_FOUND: {
+    tr: 'Bu makinede bu adda bir servis yok. Servisleri gör: hb services ls <makine>',
+    en: 'This machine has no service with this name. List its services: hb services ls <machine>',
+  },
+  SERVICE_NAME_TAKEN: {
+    tr: 'Bu makinede bu adda bir servis zaten var. Başka bir ad seç ya da mevcut servisi değiştir: hb services edit',
+    en: 'This machine already has a service with this name. Choose another name or change the existing one: hb services edit',
+  },
+  SERVICES_UNSUPPORTED: {
+    tr: 'Bu makinenin imajı servisleri desteklemiyor. Makineyi yeni imajla yeniden oluştur.',
+    en: 'This machine’s image does not support services. Re-create the machine with a new image.',
+  },
+  SERVICE_DISABLED: {
+    tr: 'Servis durdurulmuş. Yeniden başlatmak yerine önce başlat: hb services start',
+    en: 'The service is stopped. Start it instead of restarting it: hb services start',
+  },
+  WORKSPACE_SIZE_NOT_ALLOWED: {
+    tr: 'Planın bu disk boyutuna izin vermiyor. Seçenekleri gör: hb disk',
+    en: 'Your plan does not allow this disk size. See the choices: hb disk',
+  },
+  WORKSPACE_SHRINK_REFUSED: {
+    tr: 'Kalıcı disk küçültülemez; yalnız büyütülebilir.',
+    en: 'The persistent disk cannot be made smaller, only larger.',
+  },
+  WORKSPACE_GROW_UNAVAILABLE: {
+    tr: 'Kalıcı disk şu an büyütülemiyor (sunucu güncelleniyor, yer yok ya da disk taşınıyor). Biraz sonra yeniden dene.',
+    en: 'The persistent disk cannot grow right now (server update, no room, or the disk is being moved). Try again later.',
+  },
+  // Machine size.
+  DESKTOP_SIZE_TOO_SMALL: {
+    tr: 'Masaüstü makine en az medium boyutunda olmalı (2 GB bellek masaüstüne yetmez). --size medium ya da --size large ver.',
+    en: 'A desktop machine needs at least the medium size (2 GB of memory is not enough for the desktop). Pass --size medium or --size large.',
+  },
+  // Spend budgets (hb credits budget).
+  BUDGET_EXCEEDED: {
+    tr: 'Bu ayki harcama bütçesi doldu (eylemi: duraklat). Başlatmak için bütçeyi artır (hb credits budget set --limit <TL>), --action warn yap ya da kaldır (hb credits budget rm).',
+    en: 'This month’s spend budget is used up (action: pause). To start, raise it (hb credits budget set --limit <TL>), switch to --action warn or remove it (hb credits budget rm).',
+  },
+  BUDGET_NOT_FOUND: {
+    tr: 'Bu bütçe bulunamadı; güncel liste: hb credits budget ls',
+    en: 'This budget was not found; current list: hb credits budget ls',
+  },
+  BUDGET_EXISTS: {
+    tr: 'Bu hedef için zaten bir bütçe var; hb credits budget set ile değiştir.',
+    en: 'This target already has a budget; change it with hb credits budget set.',
+  },
+  // Command scan (hb exec). Fallback when the API's details are missing; COMMAND_BLOCKED_* below use them.
+  COMMAND_BLOCKED: {
+    tr: 'Güvenlik taraması komutu çalıştırmadı; komut başlamadı. Komutun bir parçası engelli bir ağ adresi ya da yol gibi göründü.',
+    en: 'The security scan blocked the command; it did not start. A part of it looks like a blocked network address or path.',
+  },
+};
+
+/**
+ * COMMAND_BLOCKED with `details { reason: loopback | not_allowlisted, target { text, host? } }`: the static scan may
+ * have read a word (`12:00`, `8080:80`, `localhost:3000`) as an address. Second line: the way around it.
+ */
+export const COMMAND_BLOCKED_ADDRESS: Localized = {
+  tr: 'Güvenlik taraması komutu çalıştırmadı: komut içindeki "{text}" bir ağ adresi{host} gibi göründüğü için engellendi; komut başlamadı.\nÇözüm: komutu "hb sh <makine>" ile etkileşimli terminalde çalıştır ya da bir betik dosyasına yaz, "hb cp betik.sh <makine>:betik.sh" ile gönder ve "hb exec <makine> -- sh betik.sh" ile çalıştır.',
+  en: 'The security scan blocked the command: "{text}" in the command looks like a network address{host}; the command did not start.\nWay around: run it in an interactive terminal with "hb sh <machine>", or write it to a script file, send it with "hb cp script.sh <machine>:script.sh" and run "hb exec <machine> -- sh script.sh".',
+};
+
+/** COMMAND_BLOCKED for intentional blocks (metadata, internal network, host paths): the reason, no workaround. */
+export const COMMAND_BLOCKED_POLICY: Localized = {
+  tr: 'Güvenlik taraması komutu çalıştırmadı: komut içindeki "{text}" {what}; bu erişim her zaman engellidir. Komut başlamadı.',
+  en: 'The security scan blocked the command: "{text}" in the command {what}, which is always blocked. The command did not start.',
+};
+export const COMMAND_BLOCKED_POLICY_REASONS: Readonly<Record<string, Localized>> = {
+  metadata: { tr: 'bir bulut meta veri servisine erişiyor', en: 'reaches a cloud metadata service' },
+  internal_network: { tr: 'bir iç ağ adresine erişiyor', en: 'reaches an internal network address' },
+  metadata_path: {
+    tr: 'sunucu meta verisine ya da bir kimlik bilgisi dizinine erişiyor',
+    en: 'reaches host metadata or a credentials directory',
+  },
+  escape_path: {
+    tr: 'makinenin dışına çıkan bir yol (Docker soketi, SSH anahtarı ya da sistem soketi)',
+    en: 'is a path out of the machine (Docker socket, SSH key or system socket)',
+  },
 };
 
 /** IDLE_TIMEOUT_OUT_OF_RANGE with the API's `details { min, max, requested }`. */
@@ -594,6 +682,7 @@ export const PLAN_LIMIT_LABELS: Readonly<Record<string, Localized>> = {
   terminalSessions: { tr: 'Eşzamanlı terminal oturumu', en: 'concurrent terminal session' },
   exposedPorts: { tr: 'Açık önizleme portu', en: 'open preview port' },
   storageMib: { tr: 'Kalıcı disk (MiB)', en: 'persistent disk (MiB)' },
+  servicesPerMachine: { tr: 'Makine başına servis', en: 'services per machine' },
 };
 
 /** PLAN_LIMIT_SIZE with the API's `details` (api-error-map.ts fills the placeholders). */

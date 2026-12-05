@@ -11,6 +11,7 @@ build.mjs
 package-lock.json
 package.json
 scripts/check-pack.mjs
+src/api/budgets.ts
 src/api/credits.ts
 src/api/exec.ts
 src/api/fields.ts
@@ -19,15 +20,18 @@ src/api/machines.ts
 src/api/me.ts
 src/api/ports.ts
 src/api/resolve-machine.ts
+src/api/services.ts
 src/api/snapshots.ts
 src/api/terminal.ts
 src/api/tools.ts
+src/api/workspace.ts
 src/args/parse.ts
 src/bin.ts
 src/commands/auth.ts
 src/commands/config.ts
 src/commands/cp.ts
 src/commands/credits.ts
+src/commands/disk.ts
 src/commands/exec.ts
 src/commands/global-options.ts
 src/commands/help-text.ts
@@ -36,6 +40,7 @@ src/commands/index.ts
 src/commands/machines.ts
 src/commands/ports.ts
 src/commands/resolve.ts
+src/commands/services.ts
 src/commands/sh.ts
 src/commands/snapshots.ts
 src/commands/tools.ts
@@ -77,6 +82,7 @@ test/config.test.ts
 test/cp.test.ts
 test/credentials.test.ts
 test/credits.test.ts
+test/disk.test.ts
 test/exec-encoding-cancel.test.ts
 test/exec-ports.test.ts
 test/exit-codes.test.ts
@@ -85,7 +91,9 @@ test/hardening.test.ts
 test/helpers.ts
 test/http-client.test.ts
 test/main.test.ts
+test/placeholders.test.ts
 test/robustness.test.ts
+test/services.test.ts
 test/sh.test.ts
 test/snapshots.test.ts
 test/tools.test.ts
