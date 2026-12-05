@@ -42,7 +42,9 @@ describe('mapApiError', () => {
   it('uses CLI copy, not the server message, for known codes (tr default + en)', () => {
     const error = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_MACHINES', 'Machine limit reached') });
     expect(error.messageIn('tr')).toBe('Makine sınırına ulaştın. Kullanmadığın bir makineyi silip tekrar dene.');
-    expect(error.messageIn('en')).toBe('You have reached your machine limit. Delete a machine you no longer use and try again.');
+    expect(error.messageIn('en')).toBe(
+      'You have reached your machine limit. Delete a machine you no longer use and try again.',
+    );
   });
 
   it('code beats status for the exit code', () => {
@@ -68,23 +70,23 @@ describe('mapApiError', () => {
   it('PLAN_LIMIT_SIZE: allowed sizes from details, TR/EN, exit 5; plain copy without/with bad details', () => {
     const details = {
       size: 'large',
-      vcpu: 8,
-      memoryMib: 16384,
+      vcpu: 4,
+      memoryMib: 8192,
       maxVcpu: 2,
-      maxMemoryMib: 4096,
+      maxMemoryMib: 2048,
       allowedSizes: ['small'],
     };
     const error = mapApiError({ status: 402, body: { ...body(402, 'PLAN_LIMIT_SIZE'), details } });
     expect(error.code).toBe('PLAN_LIMIT_SIZE');
     expect(error.exitCode).toBe(ExitCode.PLAN_LIMIT);
     expect(error.messageIn('tr')).toBe(
-      '"large" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small.',
+      '"large" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 2 GiB RAM). İzin verilen boyutlar: small.',
     );
     expect(error.messageIn('en')).toContain('Allowed sizes: small.');
     expect(error.details).toMatchObject({ apiDetails: details });
     const plain = mapApiError({ status: 402, body: body(402, 'PLAN_LIMIT_SIZE') });
-    expect(plain.messageIn('tr')).toContain('Beta paketinde small ve medium açık');
-    expect(plain.messageIn('en')).toContain('allows small and medium');
+    expect(plain.messageIn('tr')).toContain('Daha küçük bir boyut seç');
+    expect(plain.messageIn('en')).toContain('Choose a smaller size');
     expect(plain.messageIn('en')).not.toMatch(/upgrade|Pro/i);
     const hostile = mapApiError({
       status: 402,
@@ -118,7 +120,9 @@ describe('mapApiError', () => {
     const full = mapApiError({ status: 503, body: body(503, 'HOST_CAPACITY_EXHAUSTED'), retryAfter: '30' });
     expect(full.code).toBe('HOST_CAPACITY_EXHAUSTED');
     expect(full.messageIn('en')).toContain('in 30 s');
-    expect(mapApiError({ status: 503, body: body(503, 'HOST_CAPACITY_EXHAUSTED') }).messageIn('en')).toContain('in 30 s');
+    expect(mapApiError({ status: 503, body: body(503, 'HOST_CAPACITY_EXHAUSTED') }).messageIn('en')).toContain(
+      'in 30 s',
+    );
     const image = mapApiError({ status: 503, body: body(503, 'MACHINE_IMAGE_UNAVAILABLE') });
     expect(image.code).toBe('MACHINE_IMAGE_UNAVAILABLE');
     expect(image.messageIn('en')).toContain('image is not available');
@@ -137,7 +141,9 @@ describe('mapApiError', () => {
     expect(error.exitCode).toBe(ExitCode.NETWORK);
     expect(error.messageIn('tr')).toBe('Makinenin sunucusu şu an yanıt vermiyor. 5 sn sonra tekrar dene.');
     expect(error.details).toMatchObject({ retryAfterSeconds: 5, apiCode: 'SANDBOX_HOST_UNAVAILABLE' });
-    expect(mapApiError({ status: 503, body: body(503, 'SANDBOX_HOST_UNAVAILABLE') }).messageIn('en')).toContain('in 5 s');
+    expect(mapApiError({ status: 503, body: body(503, 'SANDBOX_HOST_UNAVAILABLE') }).messageIn('en')).toContain(
+      'in 5 s',
+    );
   });
 
   it('AUTH_BUSY (503 from login queue) → SERVICE_UNAVAILABLE', () => {
@@ -185,7 +191,9 @@ describe('uniform limit details', () => {
       tr: 'Snapshot sınırına ulaştın (5/5). Daha yüksek limitler ücretli paketler açıldığında gelecek.',
       en: 'You have reached the snapshot limit (5/5). Higher limits come when the paid packages open.',
     });
-    expect(planLimitMessage({ ...details, paymentsEnabled: true })?.tr).toContain('https://hadronbox.tr/panel/faturalama');
+    expect(planLimitMessage({ ...details, paymentsEnabled: true })?.tr).toContain(
+      'https://hadronbox.tr/panel/faturalama',
+    );
     expect(planLimitMessage({ ...details, resource: 'secrets', planBased: false })).toEqual({
       tr: 'Secret sınırına ulaştın (5/5).',
       en: 'You have reached the secret limit (5/5).',
@@ -202,7 +210,10 @@ describe('uniform limit details', () => {
     );
     const storage = mapApiError({
       status: 402,
-      body: { ...body(402, 'PLAN_LIMIT_STORAGE'), details: { ...base, resource: 'storageMib', limit: 20480, used: 20480 } },
+      body: {
+        ...body(402, 'PLAN_LIMIT_STORAGE'),
+        details: { ...base, resource: 'storageMib', limit: 20480, used: 20480 },
+      },
     });
     expect(storage.code).toBe('PLAN_LIMIT_STORAGE');
     expect(storage.exitCode).toBe(ExitCode.PLAN_LIMIT);
@@ -245,5 +256,52 @@ describe('uniform limit details', () => {
     });
     expect(range.exitCode).toBe(ExitCode.USAGE);
     expect(range.localized.tr).toBe('Boşta kalma süresi 5–15 dakika arasında olmalı (istenen: 20).');
+  });
+});
+
+describe('COMMAND_BLOCKED (exec command scan)', () => {
+  const blocked = (details: unknown) =>
+    mapApiError({ status: 400, body: { ...body(400, 'COMMAND_BLOCKED', 'server text'), details } });
+
+  it('address refusal: names the word and the canonical host, adds the way around; usage exit code', () => {
+    const error = blocked({
+      reason: 'loopback',
+      target: { text: '12:00', host: '0.0.0.12' },
+      hint: 'use_shell_or_script',
+    });
+    expect(error).toMatchObject({ code: 'COMMAND_BLOCKED', exitCode: ExitCode.USAGE });
+    expect(error.localized.tr).toBe(
+      'Güvenlik taraması komutu çalıştırmadı: komut içindeki "12:00" bir ağ adresi (0.0.0.12) gibi göründüğü için engellendi; komut başlamadı.\n' +
+        'Çözüm: komutu "hb sh <makine>" ile etkileşimli terminalde çalıştır ya da bir betik dosyasına yaz, "hb cp betik.sh <makine>:betik.sh" ile gönder ve "hb exec <makine> -- sh betik.sh" ile çalıştır.',
+    );
+    expect(error.localized.en).toContain('"12:00" in the command looks like a network address (0.0.0.12)');
+    expect(error.localized.en).toContain('"hb exec <machine> -- sh script.sh"');
+    expect(error.details).toMatchObject({ apiCode: 'COMMAND_BLOCKED', apiDetails: { target: { text: '12:00' } } });
+  });
+
+  it('host equal to the word is not repeated', () => {
+    const error = blocked({ reason: 'not_allowlisted', target: { text: 'example.com', host: 'example.com' } });
+    expect(error.localized.tr).toContain('"example.com" bir ağ adresi gibi göründüğü');
+  });
+
+  it('intentional blocks say why and offer no workaround', () => {
+    const error = blocked({
+      reason: 'metadata',
+      // Neutral placeholder: the CLI only renders what the API sent (a link-local IP would trip the export leak scan).
+      target: { text: 'http://metadata.example/', host: 'metadata.example' },
+    });
+    expect(error.localized.tr).toBe(
+      'Güvenlik taraması komutu çalıştırmadı: komut içindeki "http://metadata.example/" bir bulut meta veri servisine erişiyor; bu erişim her zaman engellidir. Komut başlamadı.',
+    );
+    expect(error.localized.tr).not.toContain('hb sh');
+    expect(blocked({ reason: 'escape_path', target: { text: '/var/run/docker.sock' } }).localized.en).toContain(
+      'is a path out of the machine',
+    );
+  });
+
+  it('malformed details fall back to the fixed copy; control characters in the word are stripped', () => {
+    expect(blocked(undefined).localized.tr).toContain('Güvenlik taraması komutu çalıştırmadı; komut başlamadı.');
+    expect(blocked({ reason: 'weird', target: { text: 'x' } }).localized.tr).toContain('komut başlamadı');
+    expect(blocked({ reason: 'loopback', target: { text: 'a\u001b[31mb' } }).localized.tr).not.toContain('\u001b');
   });
 });

@@ -24,6 +24,9 @@ export interface FakeMachine {
   runningSince: string | null;
   templateCode: string | null;
   sourceSnapshotId: string | null;
+  /** Attached persistent /workspace volume (MiB); absent / null = ephemeral. */
+  workspaceSizeMib?: number | null;
+  workspaceRequestedSizeMib?: number | null;
 }
 
 export interface FakeSnapshot {
@@ -91,10 +94,14 @@ export interface FakeApiOptions {
   ledger?: Array<Record<string, unknown>>;
   /** Reject creates with 402 CREDIT_INSUFFICIENT. */
   creditExhausted?: boolean;
+  /** F7: reject creates with 402 BUDGET_EXCEEDED. */
+  budgetExceeded?: boolean;
   /** Snapshots taken with POST /snapshots go pending → creating → ready (or failed) over the next GET /snapshots calls. */
   snapshotEnds?: 'ready' | 'failed';
   /** Reject POST /snapshots with 402 PLAN_LIMIT_SNAPSHOTS. */
   snapshotLimitFull?: boolean;
+  /** GET /workspace body (the persistent disk); PUT /workspace/size records a grow on it. */
+  workspace?: Record<string, unknown>;
 }
 
 /** GET /credits body (kuruş); mirrors the server's CreditOverview. */
@@ -149,6 +156,8 @@ export interface FakeMachineResponse extends FakeMachine {
   deletedAt: string | null;
   source: { type: 'template'; ref: string; label: string };
   workspace: 'persistent' | 'ephemeral';
+  workspaceSizeMib: number | null;
+  workspaceRequestedSizeMib: number | null;
 }
 
 export interface FakeMachineDetailResponse extends FakeMachineResponse {
@@ -167,7 +176,9 @@ export function toResponse(m: FakeMachine): FakeMachineResponse {
     updatedAt: m.createdAt,
     deletedAt: null,
     source: { type: 'template', ref: `t:${m.templateCode ?? 'standard'}`, label: m.templateCode ?? 'standard' },
-    workspace: 'ephemeral',
+    workspace: typeof m.workspaceSizeMib === 'number' ? 'persistent' : 'ephemeral',
+    workspaceSizeMib: m.workspaceSizeMib ?? null,
+    workspaceRequestedSizeMib: m.workspaceRequestedSizeMib ?? null,
   };
 }
 
@@ -194,6 +205,7 @@ export const ME = {
       current: { termsVersion: 'v1', kvkkNoticeVersion: 'v1' },
     },
     notifyUsageEmails: true,
+    locale: 'tr' as const,
   },
   organization: {
     id: 'org_1',
@@ -227,6 +239,8 @@ export const ME = {
       publicPortsAllowed: false,
       maxTerminalSessions: 3,
       autoPauseOptional: false,
+      maxServicesPerMachine: 1,
+      maxWorkspaceVolumeMib: 20480,
     },
     machineSizes: [{ size: 'medium' as const, vcpu: 2, memoryGib: 4, diskGib: 20, allowed: true }],
   },
@@ -262,12 +276,14 @@ function error(
   send(res, status, { statusCode: status, error: 'Error', code, message, ...(details ? { details } : {}) });
 }
 
-/** Mirror of the API machine size presets (small/medium/large). */
+/** Mirror of the API machine size presets (small/medium/large, 2026-12-05 shapes). */
 const SIZE_PRESETS = {
-  small: { vcpu: 2, memoryMib: 4096 },
-  medium: { vcpu: 4, memoryMib: 8192 },
-  large: { vcpu: 8, memoryMib: 16384 },
+  small: { vcpu: 2, memoryMib: 2048 },
+  medium: { vcpu: 2, memoryMib: 4096 },
+  large: { vcpu: 4, memoryMib: 8192 },
 } as const;
+/** Desktop templates of the fake catalogue (API: imageKind desktop needs at least medium). */
+const DESKTOP_TEMPLATES = new Set(['omarchy']);
 type FakeSize = keyof typeof SIZE_PRESETS;
 const isFakeSize = (v: unknown): v is FakeSize => v === 'small' || v === 'medium' || v === 'large';
 
@@ -282,8 +298,29 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export class FakeApi {
+  /** GET /workspace body: the option, or a 20 GiB disk on a plan up to 100 GiB. */
+  private workspace(): Record<string, unknown> {
+    return (
+      this.options.workspace ?? {
+        exists: true,
+        sizeGib: 20,
+        pendingSizeGib: null,
+        includedGib: 20,
+        choices: [20, 50, 100],
+        maxSizeGib: 100,
+        growAvailable: true,
+        unavailableReason: null,
+        applies: 'next_start',
+        extraPricePerGibMonthKurus: 0,
+      }
+    );
+  }
+
   readonly requests: RecordedRequest[] = [];
   machines: FakeMachine[] = [];
+  /** F7 spend budgets (GET/POST/PATCH/DELETE /credits/budgets); spend is `budgetSpentKurus`. */
+  budgets: Array<Record<string, unknown>> = [];
+  budgetSpentKurus = 0;
   snapshots: FakeSnapshot[] = [];
   /** Snapshots taken through POST /snapshots; only these advance on list calls. */
   private readonly inFlight = new Set<string>();
@@ -365,6 +402,59 @@ export class FakeApi {
     return error(res, 404, 'NOT_FOUND');
   }
 
+  private budgetView(b: Record<string, unknown>): Record<string, unknown> {
+    const limit = b['limitKurus'] as number;
+    const spent = this.budgetSpentKurus;
+    const used = Math.floor((spent * 100) / limit);
+    return {
+      ...b,
+      spentKurus: spent,
+      usedPercent: used,
+      state: used >= 100 ? 'exceeded' : used >= (b['warnPercent'] as number) ? 'warning' : 'ok',
+    };
+  }
+
+  private handleBudgets(method: string, segments: string[], body: unknown, res: ServerResponse): void {
+    const input = (body ?? {}) as Record<string, unknown>;
+    if (segments.length === 2 && method === 'GET') {
+      return data(res, 200, {
+        periodStart: '2026-11-30T21:00:00.000Z',
+        periodEnd: '2026-12-31T21:00:00.000Z',
+        organizationSpentKurus: this.budgetSpentKurus,
+        items: this.budgets.map((b) => this.budgetView(b)),
+      });
+    }
+    if (segments.length === 2 && method === 'POST') {
+      const sandboxId = (input['sandboxId'] as string | undefined) ?? null;
+      const existing = this.budgets.find((b) => b['sandboxId'] === sandboxId);
+      if (existing) return error(res, 409, 'BUDGET_EXISTS', 'exists', { budgetId: existing['id'] });
+      const machine = sandboxId ? this.machines.find((m) => m.sandboxId === sandboxId) : null;
+      const budget = {
+        id: `bdg_${this.budgets.length + 1}`,
+        scope: sandboxId ? 'machine' : 'organization',
+        sandboxId,
+        sandboxName: machine?.name ?? null,
+        limitKurus: input['limitKurus'],
+        warnPercent: input['warnPercent'] ?? 80,
+        action: input['action'] ?? 'pause',
+      };
+      this.budgets.push(budget);
+      return data(res, 201, this.budgetView(budget));
+    }
+    const budget = this.budgets.find((b) => b['id'] === segments[2]);
+    if (!budget) return error(res, 404, 'BUDGET_NOT_FOUND', 'not found');
+    if (method === 'PATCH') {
+      Object.assign(budget, input);
+      return data(res, 200, this.budgetView(budget));
+    }
+    if (method === 'DELETE') {
+      this.budgets = this.budgets.filter((b) => b !== budget);
+      res.writeHead(204).end();
+      return;
+    }
+    return error(res, 404, 'NOT_FOUND');
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req);
     const method = req.method ?? 'GET';
@@ -386,10 +476,25 @@ export class FakeApi {
       return data(res, 200, ME);
     }
     if (method === 'GET' && url.pathname === '/credits') return data(res, 200, this.options.credit ?? CREDIT);
+    if (method === 'GET' && url.pathname === '/workspace') return data(res, 200, this.workspace());
+    if (method === 'PUT' && url.pathname === '/workspace/size') {
+      const disk = this.workspace();
+      const sizeGib = (body as { sizeGib?: unknown } | null)?.sizeGib;
+      const choices = disk['choices'] as number[];
+      if (typeof sizeGib !== 'number' || !choices.includes(sizeGib)) {
+        return error(res, 402, 'WORKSPACE_SIZE_NOT_ALLOWED', 'Your plan does not allow this disk size');
+      }
+      if (typeof disk['sizeGib'] === 'number' && sizeGib < disk['sizeGib']) {
+        return error(res, 409, 'WORKSPACE_SHRINK_REFUSED', 'The persistent disk cannot be made smaller');
+      }
+      this.options.workspace = { ...disk, pendingSizeGib: sizeGib === disk['sizeGib'] ? null : sizeGib };
+      return data(res, 200, this.options.workspace);
+    }
     if (method === 'GET' && url.pathname === '/credits/ledger') {
       const limit = Number(url.searchParams.get('limit') ?? '20');
       return data(res, 200, { items: (this.options.ledger ?? []).slice(0, limit), nextCursor: null });
     }
+    if (segments[0] === 'credits' && segments[1] === 'budgets') return this.handleBudgets(method, segments, body, res);
     if (segments[0] === 'snapshots') return this.handleSnapshots(method, segments, url, body, res);
     if (segments[0] !== 'sandboxes') return error(res, 404, 'NOT_FOUND');
 
@@ -413,6 +518,7 @@ export class FakeApi {
     if (segments.length === 1 && method === 'POST') {
       const input = body as Record<string, unknown>;
       if (this.options.creditExhausted) return error(res, 402, 'CREDIT_INSUFFICIENT', 'Balance is not enough');
+      if (this.options.budgetExceeded) return error(res, 402, 'BUDGET_EXCEEDED', 'Budget used up');
       if (this.options.quotaFull) return error(res, 402, 'PLAN_LIMIT_MACHINES', 'Machine quota reached');
       if (this.options.quotaFullDetailed) {
         const { paymentsEnabled } = this.options.quotaFullDetailed;
@@ -425,7 +531,14 @@ export class FakeApi {
           ...(paymentsEnabled ? { upgradeUrl: '/panel/planlar' } : {}),
         });
       }
-      const size: FakeSize = isFakeSize(input.size) ? input.size : 'small';
+      const desktop = typeof input.templateCode === 'string' && DESKTOP_TEMPLATES.has(input.templateCode);
+      const size: FakeSize = isFakeSize(input.size) ? input.size : desktop ? 'medium' : 'small';
+      if (desktop && size === 'small') {
+        return error(res, 400, 'DESKTOP_SIZE_TOO_SMALL', 'A desktop machine needs at least the medium size', {
+          size,
+          minSize: 'medium',
+        });
+      }
       const lim = this.options.sizeLimits;
       if (lim) {
         const fits = (s: FakeSize) =>
@@ -466,6 +579,19 @@ export class FakeApi {
     const machine = this.machines.find((m) => m.sandboxId === segments[1]);
     if (!machine) return error(res, 404, 'SANDBOX_NOT_FOUND', 'Machine not found');
     if (segments.length === 2 && method === 'GET') return data(res, 200, toDetailResponse(machine));
+    if (segments.length === 3 && segments[2] === 'usage' && method === 'GET') {
+      const running = machine.status === 'running';
+      const budget = this.budgets.find((b) => b['sandboxId'] === machine.sandboxId) ?? null;
+      return data(res, 200, {
+        sandboxId: machine.sandboxId,
+        status: machine.status,
+        monthSpentKurus: this.budgetSpentKurus,
+        hourlyRateKurus: running ? 480 : 0,
+        runningRateKurusPerHour: 480,
+        currentRun: running ? { startedAt: '2026-12-05T10:00:00.000Z', minutes: 75, costKurus: 600 } : null,
+        budget: budget ? this.budgetView(budget) : null,
+      });
+    }
     if (segments.length === 2 && method === 'PATCH') {
       const input = body as Record<string, unknown>;
       if (input.autoPause === false && !this.options.autoPauseOptional) {

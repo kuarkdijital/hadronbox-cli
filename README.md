@@ -209,6 +209,31 @@ hb tools retry <ad> <araç>            # başarısız kurulumu yeniden dene (ara
 - Anlık görüntüden açılan makinede `--tool` verilmez (araçlar anlık görüntüyle gelir); sonradan `hb tools add` ile eklenir.
 - Araçlara kendi hesabınla giriş yaparsın; anahtarlarını panelden Secrets ile verebilirsin.
 
+## Arka plan servisleri (`hb services`)
+
+Servis, makinede terminal açık kalmadan sürekli çalışan adlandırılmış bir komuttur (ör. `opencode serve`, bir dev
+sunucusu, bir worker). Çökerse yeniden başlatılır; makine durup yeniden başlayınca kendiliğinden geri gelir.
+
+```sh
+hb services ls <makine>                                  # servisler: durum, süre, yeniden başlama, son çıkış
+hb services add <makine> <servis> -- <komut>...          # ekle (--cwd <dizin>, --restart always|on-failure, --disabled)
+hb services edit <makine> <servis> --command "<komut>"   # komutu, --cwd veya --restart değerini değiştir
+hb services start|stop|restart <makine> <servis>
+hb services logs <makine> <servis> [--tail <bayt>]       # son çıktı (stdout + stderr, servis başına son 256 KiB)
+hb services rm <makine> <servis> [--yes]                 # durdur ve sil (onay ister)
+```
+
+```sh
+hb services add web opencode -- opencode serve --hostname 0.0.0.0 --port 4096
+hb ports expose web 4096                                  # servise dışarıdan eriş
+```
+
+- Servis makineyi uyanık tutmaz: makine otomatik duraklarsa servisler de durur, uyanınca devam eder. Sürekli çalışması
+  gereken servisler için makinenin otomatik duraklatmasını kapat.
+- Komut makine kullanıcısıyla `bash -lc` ile çalışır. Komuta secret yazma; `/workspace` içindeki bir dosyadan oku.
+- Makine başına servis sayısı paketine bağlıdır (`PLAN_LIMIT_SERVICES`, çıkış 5). Eski imajlı makinelerde
+  `SERVICES_UNSUPPORTED` (6) döner; makineyi yeniden oluştur.
+
 ## Ayarlar (`hb config`)
 
 ```bash

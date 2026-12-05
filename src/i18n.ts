@@ -30,3 +30,39 @@ export function interpolate(template: string, params: MessageParams = {}): strin
 export function localize(text: Localized, params?: MessageParams): Localized {
   return { tr: interpolate(text.tr, params), en: interpolate(text.en, params) };
 }
+
+/**
+ * English names of the placeholders the Turkish usage lines and option value names use (`<ad>`, `[seçenekler]`).
+ * The commands themselves, option names and example lines are the same in both languages; only these placeholders
+ * differ, so one table serves every usage line and `valueName` instead of a second string per command.
+ */
+const PLACEHOLDER_EN: Readonly<Record<string, string>> = {
+  ad: 'name',
+  'alt komut': 'subcommand',
+  argüman: 'argument',
+  araç: 'tool',
+  ayar: 'setting',
+  bayt: 'bytes',
+  dakika: 'minutes',
+  dizin: 'directory',
+  durum: 'status',
+  hedef: 'destination',
+  kaynak: 'source',
+  kod: 'code',
+  komut: 'command',
+  makine: 'machine',
+  metin: 'text',
+  seçenekler: 'options',
+  servis: 'service',
+  sn: 'seconds',
+  değer: 'value',
+  yüzde: 'percent',
+};
+
+/** A usage line or option value name in the given language (Turkish stays as written). */
+export function localizePlaceholders(text: string, lang: Lang): string {
+  if (lang === 'tr') return text;
+  const words = Object.keys(PLACEHOLDER_EN).join('|');
+  const pattern = new RegExp(`(?<=[<\\[|])(${words})(?=[>\\]|]|\\.\\.\\.|…)`, 'g');
+  return text.replace(pattern, (word) => PLACEHOLDER_EN[word] ?? word);
+}

@@ -462,17 +462,17 @@ describe('hb machines', () => {
   });
 
   it('create --size above the plan → exit 5 with the allowed sizes', async () => {
-    await startApi({ sizeLimits: { maxVcpu: 2, maxMemoryMib: 4096 } });
+    await startApi({ sizeLimits: { maxVcpu: 2, maxMemoryMib: 2048 } });
     const tr = keep(await withKey(['create', 'web', '--size', 'medium']));
     expect(tr.code).toBe(5);
     expect(tr.stdout).toBe('');
     expect(tr.stderr).toBe(
-      'hata: "medium" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 4 GiB RAM). İzin verilen boyutlar: small.\nkod: PLAN_LIMIT_SIZE\n',
+      'hata: "medium" boyutu paketine dahil değil (makine başına en fazla 2 vCPU / 2 GiB RAM). İzin verilen boyutlar: small.\nkod: PLAN_LIMIT_SIZE\n',
     );
     const en = keep(await withKey(['create', 'web', '--size', 'large', '--lang', 'en']));
     expect(en.code).toBe(5);
     expect(en.stderr).toContain(
-      '"large" is not included in your package (at most 2 vCPU / 4 GiB RAM per machine). Allowed sizes: small.',
+      '"large" is not included in your package (at most 2 vCPU / 2 GiB RAM per machine). Allowed sizes: small.',
     );
     expect(en.stderr).not.toMatch(/upgrade|Pro/i);
     const json = keep(await withKey(['create', 'web', '--size', 'large', '--json']));
@@ -485,10 +485,26 @@ describe('hb machines', () => {
 
   it('create --help documents the sizes, the small default and the plan gate', async () => {
     const help = keep(await withKey(['machines', 'create', '--help']));
-    expect(help.stdout).toContain('small 2 vCPU/4 GiB (varsayılan)');
+    expect(help.stdout).toContain('small 2 vCPU/2 GiB (varsayılan), medium 2/4, large 4/8');
+    expect(help.stdout).toContain('Masaüstü şablonu en az medium ister');
     expect(help.stdout).toContain('Paketin vCPU/RAM sınırını aşan boyut reddedilir');
     const en = keep(await withKey(['machines', 'create', '--help', '--lang', 'en']));
-    expect(en.stdout).toContain('small 2 vCPU/4 GiB (default)');
+    expect(en.stdout).toContain('small 2 vCPU/2 GiB (default)');
+  });
+
+  it('create --template omarchy --size small → 400 DESKTOP_SIZE_TOO_SMALL with a clear message; no size → medium', async () => {
+    await startApi();
+    const tr = keep(await withKey(['create', 'desk', '--template', 'omarchy', '--size', 'small']));
+    expect(tr.code).not.toBe(0);
+    expect(tr.stdout).toBe('');
+    expect(tr.stderr).toContain('Masaüstü makine en az medium boyutunda olmalı');
+    expect(tr.stderr).toContain('kod: DESKTOP_SIZE_TOO_SMALL');
+    const en = keep(await withKey(['create', 'desk', '--template', 'omarchy', '--size', 'small', '--lang', 'en']));
+    expect(en.stderr).toContain('A desktop machine needs at least the medium size');
+    const ok = keep(await withKey(['create', 'desk', '--template', 'omarchy']));
+    expect(ok.code).toBe(0);
+    expect(api.requests.at(-1)?.body).toEqual({ name: 'desk', templateCode: 'omarchy' });
+    expect(api.machines.at(-1)).toMatchObject({ size: 'medium' });
   });
 
   it('pause / resume / stop --hard by name call the POST routes with the encoded id', async () => {
@@ -617,12 +633,27 @@ describe('hb machines', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toMatch(/^Ad:\s+web$/m);
     expect(r.stdout).toMatch(/^Durum:\s+çalışıyor$/m);
-    expect(r.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · 20 GiB disk$/m);
+    expect(r.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · geçici disk 20 GiB$/m);
     expect(r.stdout).toMatch(/^Son etkinlik:\s+.+\(10 dk önce\)$/m);
     expect(r.stdout).toMatch(/^Otomatik duraklatma:\s+20 dk sonra$/m);
     expect(r.stdout).toMatch(/^Ortam değişkenleri:\s+NODE_ENV$/m);
     const json = JSON.parse(keep(await withKey(['status', 'web', '--json'])).stdout) as Record<string, unknown>;
     expect(json).toMatchObject({ name: 'web', idleMinutes: 10, autoPauseInMinutes: 20, envKeys: ['NODE_ENV'] });
+  });
+
+  it('status shows the persistent /workspace size and a pending grow instead of the temporary disk', async () => {
+    await startApi();
+    api.machines.push(
+      fakeMachine({ name: 'web', workspaceSizeMib: 51200, workspaceRequestedSizeMib: 61440 }),
+      fakeMachine({ name: 'api', workspaceSizeMib: 51200 }),
+    );
+    const grow = keep(await withKey(['machines', 'status', 'web']));
+    expect(grow.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk 50 GiB \(sonraki başlatmada 60 GiB\)$/m);
+    expect(grow.stdout).not.toContain('20 GiB');
+    const plain = keep(await withKey(['machines', 'status', 'api']));
+    expect(plain.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk 50 GiB$/m);
+    const json = JSON.parse(keep(await withKey(['status', 'web', '--json'])).stdout) as Record<string, unknown>;
+    expect(json).toMatchObject({ workspace: 'persistent', workspaceSizeMib: 51200, workspaceRequestedSizeMib: 61440 });
   });
 
   it('missing machine argument → MISSING_ARGUMENT (2); help lists examples and shortcuts', async () => {

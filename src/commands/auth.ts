@@ -252,7 +252,7 @@ const logoutCommand: CommandSpec = {
 
 const whoamiCommand: CommandSpec = {
   name: 'whoami',
-  summary: { tr: 'Kimin adına çalıştığını, planı ve kotayı gösterir', en: 'Show who you are, your plan and quota' },
+  summary: { tr: 'Kimin adına çalıştığını, planı ve kotayı gösterir', en: 'Show who you are, your package and quota' },
   usage: 'whoami',
   examples: ['hb whoami', 'hb whoami --json'],
   maxPositionals: 0,

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { readEvents } from '../src/api/exec';
 import { buildCommand } from '../src/commands/exec';
@@ -155,6 +156,37 @@ describe('hb exec', () => {
     expect(error.details).toMatchObject({ remoteStarted: false, reason: 'not_started', cliExitCode: 7 });
   });
 
+  it('a command refused by the security scan: COMMAND_BLOCKED with the refused word and the way around (125, usage)', async () => {
+    const blocked = {
+      statusCode: 400,
+      error: 'Bad Request',
+      code: 'COMMAND_BLOCKED',
+      message: 'x',
+      details: { reason: 'loopback', target: { text: '12:00', host: '0.0.0.12' }, hint: 'use_shell_or_script' },
+    };
+    const { fetch } = fakeFetch((call) =>
+      call.method === 'POST'
+        ? new Response(JSON.stringify(blocked), { status: 400, headers: { 'content-type': 'application/json' } })
+        : undefined,
+    );
+    const json = await hb(['exec', 'web', '--json', '--', 'echo', '12:00'], fetch);
+    expect(json.code).toBe(125);
+    const { error } = JSON.parse(json.stdout) as { error: { code: string; details: Record<string, unknown> } };
+    expect(error.code).toBe('COMMAND_BLOCKED');
+    expect(error.details).toMatchObject({
+      remoteStarted: false,
+      reason: 'not_started',
+      cliExitCode: 2,
+      apiDetails: { reason: 'loopback', target: { text: '12:00', host: '0.0.0.12' } },
+    });
+    const human = await hb(['exec', 'web', '--', 'echo', '12:00'], fetch);
+    expect(human.code).toBe(125);
+    expect(human.stderr).toContain('"12:00" bir ağ adresi (0.0.0.12) gibi göründüğü için engellendi');
+    expect(human.stderr).toContain('hb sh <makine>');
+    expect(human.stderr).toContain('hb exec <makine> -- sh betik.sh');
+    expect(human.stderr).toContain('COMMAND_BLOCKED');
+  });
+
   it('needs a machine and a command, and validates --timeout', async () => {
     const { fetch, calls } = fakeFetch(() => undefined);
     expect((await hb(['exec'], fetch)).code).toBe(125);
@@ -165,6 +197,8 @@ describe('hb exec', () => {
 });
 
 describe('hb ports', () => {
+  // Preview token of the fake API: generated per run, never a fixed literal.
+  const previewToken = randomBytes(18).toString('hex');
   const portRoutes = (call: Call): Response | undefined => {
     const base = `/sandboxes/${machine.sandboxId}/ports`;
     if (call.method === 'GET' && call.path === base) return jsonResponse(200, { data: [PORT] });
@@ -172,7 +206,7 @@ describe('hb ports', () => {
     if (call.method === 'DELETE' && call.path === `${base}/prt_1`) return new Response(null, { status: 204 });
     if (call.method === 'POST' && call.path === `${base}/prt_1/tokens`) {
       return jsonResponse(201, {
-        data: { token: 'eyJ.tok.en', expiresAt: '2026-11-28T11:00:00.000Z', jti: 'Q2hhbmdl' },
+        data: { token: previewToken, expiresAt: '2026-11-28T11:00:00.000Z', jti: 'Q2hhbmdl' },
       });
     }
     return undefined;
@@ -201,7 +235,7 @@ describe('hb ports', () => {
     const { fetch, calls } = fakeFetch(portRoutes);
     const result = await hb(['ports', 'token', 'web', '3000', '--ttl', '600'], fetch);
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe('eyJ.tok.en\n');
+    expect(result.stdout).toBe(`${previewToken}\n`);
     expect(result.stderr).toContain('X-Hadronbox-Preview-Token');
     expect(calls.find((c) => c.path.endsWith('/tokens'))?.body).toEqual({ ttlSeconds: 600 });
   });

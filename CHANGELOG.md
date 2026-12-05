@@ -2,6 +2,17 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [0.4.0] - 2026-12-05
+
+- **`hb services ls | add | edit | start | stop | restart | logs | rm`:** Makinede terminal açık kalmadan sürekli çalışan arka plan servislerini yönetir (ör. `opencode serve`); çökerse yeniden başlatılır, makine yeniden başlayınca geri gelir. `add --cwd --restart always|on-failure --disabled`, `logs --tail <bayt>`, `rm --yes`. Güncel API ve sunucu tarafı 0.3.0+ ister.
+- **`hb disk` ve `hb disk grow <20|50|100>`:** Kalıcı `/workspace` diskinin boyutunu, seçenekleri ve 20 GB üstü fiyatı gösterir; diski büyütür (yalnız büyütme, veriler korunur; yeni boyut sonraki soğuk açılışta uygulanır). Güncel API ister; duraklatılmış makinede büyütme sunucu tarafı 0.4.0+ ister.
+- **`hb credits budget ls | set | rm` ve `hb credits --machine <makine>`:** Organizasyon ya da makine için aylık harcama bütçesi (`--limit <TL>`, `--warn <yüzde>`, `--action pause|warn`; varsayılan %80 uyarı, %100 duraklat, kendiliğinden devam yok) ve makine başına bu ayki harcama / saatlik hız. Bakiye yaptırımından bağımsız; güncel API ister.
+- **Makine boyutları:** `small` 2 vCPU/2 GiB (varsayılan), `medium` 2/4, `large` 4/8; masaüstü şablonu en az `medium` ister. `hb machines status` kalıcı disk boyutunu (bekleyen büyütme dahil) gösterir.
+- **Yardım:** İngilizce yardımda kullanım satırları ve değer adları İngilizce yer tutucularla görünür; `hb whoami` İngilizce özeti "package" dilini kullanır.
+- **`hb exec` taraması:** Güvenlik taramasına takılan komut `HTTP_ERROR` yerine `COMMAND_BLOCKED` ile biter; engellenen parçayı (ör. `12:00`) ve yanlış pozitifte çözüm yolunu (`hb sh` ya da `hb cp` + `hb exec <makine> -- sh betik.sh`) gösterir.
+- **Hata kodları:** `PLAN_LIMIT_SERVICES`, `SERVICE_*`, `SERVICES_UNSUPPORTED`, `WORKSPACE_SIZE_NOT_ALLOWED`, `WORKSPACE_SHRINK_REFUSED`, `WORKSPACE_GROW_UNAVAILABLE`, `DESKTOP_SIZE_TOO_SMALL`, `COMMAND_BLOCKED`, `BUDGET_EXCEEDED`, `BUDGET_NOT_FOUND`, `BUDGET_EXISTS` eklendi.
+- **Bilinen sınırlar:** `services` ve `disk` güncel API'yi ister (eski API'de 404 / `SERVICES_UNSUPPORTED`); servis makineyi uyanık tutmaz.
+
 ## [0.3.0] - 2026-12-01
 
 - **`hb sh <ad> [-- <komut>]`:** Makinede etkileşimli terminal açar (panel terminaliyle aynı oturum). Ctrl+C dahil tüm tuşlar makineye gider, pencere boyutu makineye bildirilir; CLI uzaktaki kabuğun ya da komutun çıkış koduyla biter (sinyalle ölümde 128 + sinyal). Bağlantı koparsa iki dakikaya kadar yeniden bağlanır; duraklatılmış makine devam ettirilir. Çıkışta oturum kapatılır. Node.js 22 veya üstü ister.

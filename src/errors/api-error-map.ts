@@ -5,6 +5,9 @@ import { CliError, cliError } from './cli-error';
 import { ExitCode } from './exit-codes';
 import {
   API_ERROR_MESSAGES,
+  COMMAND_BLOCKED_ADDRESS,
+  COMMAND_BLOCKED_POLICY,
+  COMMAND_BLOCKED_POLICY_REASONS,
   GENERIC_PLAN_LIMIT,
   IDLE_TIMEOUT_RANGE_DETAILED,
   PLAN_LIMIT_DETAILED,
@@ -107,6 +110,34 @@ export function idleTimeoutRangeMessage(details: JsonValue | undefined): Localiz
   return localize(IDLE_TIMEOUT_RANGE_DETAILED, { min, max, requested });
 }
 
+const ADDRESS_REASONS = new Set(['loopback', 'not_allowlisted']);
+const MAX_TARGET_TEXT = 120;
+
+/**
+ * COMMAND_BLOCKED details → message naming the word the scan refused (`details.target.text`, canonical host in
+ * parentheses when it differs). Address refusals (`loopback`, `not_allowlisted`) add the way around (`hb sh` /
+ * `hb cp` + `hb exec … -- sh betik.sh`); intentional blocks only say why. Null when the details are malformed.
+ */
+export function commandBlockedMessage(details: JsonValue | undefined): Localized | null {
+  if (!isRecord(details) || typeof details.reason !== 'string' || !isRecord(details.target)) return null;
+  const { text, host } = details.target;
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  const shown = sanitizeServerText(text, MAX_TARGET_TEXT);
+  const canonical = typeof host === 'string' ? sanitizeServerText(host, MAX_TARGET_TEXT) : '';
+  if (ADDRESS_REASONS.has(details.reason)) {
+    return localize(COMMAND_BLOCKED_ADDRESS, {
+      text: shown,
+      host: canonical && canonical !== shown ? ` (${canonical})` : '',
+    });
+  }
+  const what = COMMAND_BLOCKED_POLICY_REASONS[details.reason];
+  if (!what) return null;
+  return {
+    tr: interpolate(COMMAND_BLOCKED_POLICY.tr, { text: shown, what: what.tr }),
+    en: interpolate(COMMAND_BLOCKED_POLICY.en, { text: shown, what: what.en }),
+  };
+}
+
 /** HTTP status → CLI exit code (README "Çıkış kodları"). */
 export function exitCodeForStatus(status: number): number {
   if (status === 426) return ExitCode.CLI_UPGRADE;
@@ -123,7 +154,7 @@ export function exitCodeForStatus(status: number): number {
 
 /** Code-based exit codes win over the status so the contract holds even if an endpoint picks an odd status. */
 export function exitCodeForApiCode(code: string): number | undefined {
-  if (code === 'VALIDATION') return ExitCode.USAGE;
+  if (code === 'VALIDATION' || code === 'COMMAND_BLOCKED') return ExitCode.USAGE;
   if (code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED' || code === 'AUTO_PAUSE_REQUIRED') {
     return ExitCode.PLAN_LIMIT;
   }
@@ -227,8 +258,11 @@ export function mapApiError(input: ApiErrorInput): CliError {
     const limitMessage =
       code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED' ? planLimitMessage(body?.details) : null;
     const idleMessage = code === 'IDLE_TIMEOUT_OUT_OF_RANGE' ? idleTimeoutRangeMessage(body?.details) : null;
+    const blockedMessage = code === 'COMMAND_BLOCKED' ? commandBlockedMessage(body?.details) : null;
     let message: Localized;
-    if (sizeParams) {
+    if (blockedMessage) {
+      message = blockedMessage;
+    } else if (sizeParams) {
       message = localize(PLAN_LIMIT_SIZE_DETAILED, sizeParams);
     } else if (limitMessage) {
       message = limitMessage;

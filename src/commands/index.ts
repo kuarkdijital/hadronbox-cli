@@ -1,6 +1,7 @@
 import { AUTH_COMMANDS } from './auth';
 import { configCommand } from './config';
 import { cpCommand } from './cp';
+import { diskCommand } from './disk';
 import { creditsCommand } from './credits';
 import { execCommand } from './exec';
 import { helpCommand } from './help';
@@ -8,6 +9,7 @@ import { MACHINE_SHORTCUTS, machinesCommand } from './machines';
 import { portsCommand } from './ports';
 import { shCommand } from './sh';
 import { snapshotsCommand } from './snapshots';
+import { servicesCommand } from './services';
 import { toolsCommand } from './tools';
 import type { CommandSpec } from './types';
 import { versionCommand } from './version';
@@ -25,7 +27,9 @@ export const COMMANDS: readonly CommandSpec[] = [
   portsCommand,
   snapshotsCommand,
   creditsCommand,
+  diskCommand,
   toolsCommand,
+  servicesCommand,
   configCommand,
   helpCommand,
   versionCommand,
