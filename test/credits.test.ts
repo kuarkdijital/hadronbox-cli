@@ -125,7 +125,7 @@ describe('hb credits', () => {
   });
 });
 
-describe('hb credits budget / --machine (F7)', () => {
+describe('hb credits budget / --machine', () => {
   it('ls: empty state, then set creates an organization budget (TL → kuruş, defaults), set again patches', async () => {
     await startApi();
     const empty = await hb(['credits', 'budget']);

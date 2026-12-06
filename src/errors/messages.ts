@@ -683,8 +683,12 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     en: 'Creating scheduled jobs is closed during the first 7 days of a new organization (to prevent abuse). Try again after that.',
   },
   SCHEDULE_CRON_INVALID: {
-    tr: 'Zamanlama ifadesi geçersiz. 5 alanlı cron kullan (dakika saat gün ay haftanın-günü, İstanbul saati); en kısa aralık 15 dakikadır.',
-    en: 'The schedule expression is invalid. Use a 5-field cron (minute hour day month weekday, Istanbul time); the shortest interval is 15 minutes.',
+    tr: 'Zamanlama ifadesi geçersiz. 5 alanlı cron kullan (dakika saat gün ay haftanın-günü, İstanbul saati); en kısa aralık komut işlerinde 15 dakika, ajan işlerinde 1 saattir.',
+    en: 'The schedule expression is invalid. Use a 5-field cron (minute hour day month weekday, Istanbul time); the shortest interval is 15 minutes for command jobs and 1 hour for agent jobs.',
+  },
+  SCHEDULE_AGENT_DISABLED: {
+    tr: 'Ajan çalıştırma özelliği bu platformda kapalı; zamanlanmış ajan işi oluşturulamaz ya da etkinleştirilemez.',
+    en: 'The agent feature is turned off on this platform; a scheduled agent job cannot be created or enabled.',
   },
   SCHEDULE_DISABLED: {
     tr: 'Bu iş devre dışı. Etkinleştir: hb schedules enable <iş>',

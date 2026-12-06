@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { hasFiveCronFields, parseSchedule, parseScheduleRun } from '../src/api/schedules';
-import { renderRuns, renderSchedules } from '../src/commands/schedules';
+import { renderAgentSchedules, renderRuns, renderSchedules } from '../src/commands/schedules';
 import type { FetchLike } from '../src/http/client';
 import { fakeMachine, toResponse } from './fake-api';
 import { TEST_KEY, jsonResponse, runCli, type RunResult } from './helpers';
@@ -214,7 +214,8 @@ describe('hb schedules rm / run / runs / enable / disable', () => {
     expect(byId.code).toBe(0);
     expect(lines(calls)).toEqual([`GET ${LIST}`, `POST /schedules/${ID}/run`, `POST /schedules/${ID}/run`]);
     expect((await hb(['schedules', 'run', 'web/yok'], fetch)).code).toBe(4);
-    expect((await hb(['schedules', 'run', 'yedek'], fetch)).code).toBe(2);
+    // A name without a slash is an agent job: looked up in GET /schedules?kind=agent, never in a machine list.
+    expect((await hb(['schedules', 'run', '/yedek'], fetch)).code).toBe(2);
   });
 
   it('rm needs --yes without a terminal (exit 2, nothing sent); with --yes it deletes', async () => {
@@ -256,6 +257,133 @@ describe('hb schedules rm / run / runs / enable / disable', () => {
     const result = await hb(['schedules', 'run', ID], fetch);
     expect(result.code).toBe(4);
     expect(result.stderr).toContain('hb schedules ls');
+  });
+});
+
+const AGENT_JOB = {
+  ...JOB,
+  id: ID2,
+  kind: 'agent',
+  sandboxId: null,
+  sandboxName: null,
+  name: 'haftalik',
+  cron: '0 9 * * 1',
+  command: null,
+  agent: {
+    agent: 'claude-code',
+    repoUrl: 'https://github.com/acme/web',
+    branch: null,
+    task: 'Check dependencies',
+    size: 'small',
+    secrets: ['ANTHROPIC_API_KEY'],
+  },
+};
+const AGENT_LIST = '/schedules?kind=agent';
+
+describe('agent jobs', () => {
+  it('parses a job without a machine or a command and keeps the agent part', () => {
+    const job = parseSchedule(AGENT_JOB);
+    expect(job.kind).toBe('agent');
+    expect(job.sandboxId).toBeNull();
+    expect(job.command).toBeNull();
+    expect(job.agent).toMatchObject({ agent: 'claude-code', secrets: ['ANTHROPIC_API_KEY'] });
+    expect(parseSchedule(JOB).kind).toBe('command');
+  });
+
+  it('renders the agent jobs with agent and repository; an empty list points to add-agent', () => {
+    const table = renderAgentSchedules([parseSchedule(AGENT_JOB)], 'en');
+    expect(table).toMatch(/haftalik\s+0 9 \* \* 1\s+claude-code\s+github\.com\/acme\/web/);
+    expect(renderAgentSchedules([], 'tr')).toContain('hb schedules add-agent');
+  });
+
+  it('shows the agent run and the pull request of a history row only when there is one', () => {
+    const plain = renderRuns([parseScheduleRun(RUN)], 'en');
+    expect(plain).not.toContain('AGENT RUN');
+    const linked = renderRuns(
+      [parseScheduleRun({ ...RUN, agentRunId: 'run_agent_1', prUrl: 'https://github.com/acme/web/pull/7' })],
+      'en',
+    );
+    expect(linked).toContain('AGENT RUN');
+    expect(linked).toContain('run_agent_1');
+    expect(linked).toContain('https://github.com/acme/web/pull/7');
+  });
+
+  it('ls --agent lists the organization agent jobs and takes no machine', async () => {
+    const { fetch, calls } = fakeFetch((call) =>
+      call.method === 'GET' && call.path === AGENT_LIST ? jsonResponse(200, { data: [AGENT_JOB] }) : undefined,
+    );
+    const result = await hb(['schedules', 'ls', '--agent'], fetch);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('haftalik');
+    expect(lines(calls)).toEqual([`GET ${AGENT_LIST}`]);
+    expect((await hb(['schedules', 'ls', 'web', '--agent'], fetch)).code).toBe(2);
+  });
+
+  it('add-agent posts kind agent with the typed fields and the secret NAMES', async () => {
+    const { fetch, calls } = fakeFetch((call) =>
+      call.method === 'POST' && call.path === '/schedules'
+        ? jsonResponse(201, { data: { ...AGENT_JOB, id: ID } })
+        : undefined,
+    );
+    const result = await hb(
+      [
+        'schedules', 'add-agent', 'haftalik', '--cron', '0  9 * * 1',
+        '--repo', 'https://github.com/acme/web', '--task', 'Check dependencies', '--agent', 'claude-code',
+        '--secret', 'ANTHROPIC_API_KEY', '--size', 'medium', '--timeout', '20',
+      ],
+      fetch,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout.trim()).toBe(ID);
+    expect(apiCalls(calls)[0]?.body).toEqual({
+      kind: 'agent',
+      name: 'haftalik',
+      cron: '0 9 * * 1',
+      repoUrl: 'https://github.com/acme/web',
+      task: 'Check dependencies',
+      agent: 'claude-code',
+      size: 'medium',
+      secrets: ['ANTHROPIC_API_KEY'],
+      timeoutMinutes: 20,
+    });
+  });
+
+  it('add-agent refuses missing cron, repo, task or agent before any request', async () => {
+    const { fetch, calls } = fakeFetch(() => undefined);
+    const base = ['schedules', 'add-agent', 'haftalik'];
+    const full = ['--cron', '0 9 * * 1', '--repo', 'https://github.com/acme/web', '--task', 'x', '--agent', 'codex'];
+    expect((await hb([...base, ...full.slice(2)], fetch)).code).toBe(2);
+    expect((await hb([...base, ...full.slice(0, 2), ...full.slice(4)], fetch)).code).toBe(2);
+    expect((await hb([...base, ...full.slice(0, 4), ...full.slice(6)], fetch)).code).toBe(2);
+    expect((await hb([...base, ...full.slice(0, 6)], fetch)).code).toBe(2);
+    expect((await hb([...base, ...full, '--timeout', '90'], fetch)).code).toBe(2);
+    expect(lines(calls)).toEqual([]);
+  });
+
+  it('add-agent keeps the flag-off error copy', async () => {
+    const { fetch } = fakeFetch(() => error(409, 'SCHEDULE_AGENT_DISABLED'));
+    const result = await hb(
+      [
+        'schedules', 'add-agent', 'haftalik', '--cron', '0 9 * * 1',
+        '--repo', 'https://github.com/acme/web', '--task', 'x', '--agent', 'codex',
+      ],
+      fetch,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('Ajan çalıştırma özelliği bu platformda kapalı');
+  });
+
+  it('an agent job is named by its name alone (looked up in the agent jobs) or by its id', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.method === 'GET' && call.path === AGENT_LIST) return jsonResponse(200, { data: [AGENT_JOB] });
+      if (call.method === 'POST' && call.path === `/schedules/${ID2}/run`) {
+        return jsonResponse(201, { data: { ...RUN, status: 'running', trigger: 'manual' } });
+      }
+      return undefined;
+    });
+    expect((await hb(['schedules', 'run', 'haftalik'], fetch)).code).toBe(0);
+    expect(lines(calls)).toEqual([`GET ${AGENT_LIST}`, `POST /schedules/${ID2}/run`]);
+    expect((await hb(['schedules', 'run', 'yok'], fetch)).code).toBe(4);
   });
 });
 
