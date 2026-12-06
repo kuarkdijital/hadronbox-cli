@@ -5,6 +5,7 @@ import { CliError, cliError } from './cli-error';
 import { ExitCode } from './exit-codes';
 import {
   API_ERROR_MESSAGES,
+  CAPACITY_SHORT,
   COMMAND_BLOCKED_ADDRESS,
   COMMAND_BLOCKED_POLICY,
   COMMAND_BLOCKED_POLICY_REASONS,
@@ -100,6 +101,20 @@ export function planLimitMessage(details: JsonValue | undefined): Localized | nu
   if (!planBased) return { tr, en };
   const tail = paymentsEnabled ? PLAN_LIMIT_TAIL_UPGRADE : PLAN_LIMIT_TAIL_SOON;
   return { tr: `${tr} ${tail.tr}`, en: `${en} ${tail.en}` };
+}
+
+/** Fan-out / comparison refusal details (`requested`, `remaining`) → message, or null when they are missing. */
+export function capacityShortMessage(code: string, details: JsonValue | undefined): Localized | null {
+  const template = CAPACITY_SHORT[code];
+  if (!template || !isRecord(details)) return null;
+  const { requested, remaining, limit, used } = details;
+  if (!isCount(requested) || !isCount(remaining)) return null;
+  return localize(template, {
+    requested,
+    remaining,
+    limit: isCount(limit) ? limit : '-',
+    used: isCount(used) ? used : '-',
+  });
 }
 
 /** IDLE_TIMEOUT_OUT_OF_RANGE details → message, or null when malformed. */
@@ -257,11 +272,14 @@ export function mapApiError(input: ApiErrorInput): CliError {
     const sizeParams = code === 'PLAN_LIMIT_SIZE' ? sizeLimitParams(body?.details) : null;
     const limitMessage =
       code.startsWith('PLAN_LIMIT_') || code === 'PLAN_UPGRADE_REQUIRED' ? planLimitMessage(body?.details) : null;
+    const capacityMessage = capacityShortMessage(code, body?.details);
     const idleMessage = code === 'IDLE_TIMEOUT_OUT_OF_RANGE' ? idleTimeoutRangeMessage(body?.details) : null;
     const blockedMessage = code === 'COMMAND_BLOCKED' ? commandBlockedMessage(body?.details) : null;
     let message: Localized;
     if (blockedMessage) {
       message = blockedMessage;
+    } else if (capacityMessage) {
+      message = capacityMessage;
     } else if (sizeParams) {
       message = localize(PLAN_LIMIT_SIZE_DETAILED, sizeParams);
     } else if (limitMessage) {

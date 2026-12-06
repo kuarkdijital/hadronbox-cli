@@ -11,6 +11,8 @@ build.mjs
 package-lock.json
 package.json
 scripts/check-pack.mjs
+src/api/agent-run-groups.ts
+src/api/agent-runs.ts
 src/api/budgets.ts
 src/api/credits.ts
 src/api/exec.ts
@@ -20,6 +22,7 @@ src/api/machines.ts
 src/api/me.ts
 src/api/ports.ts
 src/api/resolve-machine.ts
+src/api/schedules.ts
 src/api/services.ts
 src/api/snapshots.ts
 src/api/terminal.ts
@@ -40,6 +43,8 @@ src/commands/index.ts
 src/commands/machines.ts
 src/commands/ports.ts
 src/commands/resolve.ts
+src/commands/runs.ts
+src/commands/schedules.ts
 src/commands/services.ts
 src/commands/sh.ts
 src/commands/snapshots.ts
@@ -91,8 +96,11 @@ test/hardening.test.ts
 test/helpers.ts
 test/http-client.test.ts
 test/main.test.ts
+test/parallel.test.ts
 test/placeholders.test.ts
 test/robustness.test.ts
+test/runs.test.ts
+test/schedules.test.ts
 test/services.test.ts
 test/sh.test.ts
 test/snapshots.test.ts

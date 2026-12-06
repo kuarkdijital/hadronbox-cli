@@ -102,6 +102,82 @@ export interface FakeApiOptions {
   snapshotLimitFull?: boolean;
   /** GET /workspace body (the persistent disk); PUT /workspace/size records a grow on it. */
   workspace?: Record<string, unknown>;
+  /** F1: how a run started with POST /agent-runs ends (it advances one status per GET /agent-runs/:id). Default succeeded. */
+  runEnds?: 'succeeded' | 'failed' | 'timed_out' | 'cancelled';
+  /** F1: reject POST /agent-runs with 409 AGENT_RUN_LIMIT. */
+  runLimitFull?: boolean;
+  /** F1: GET /agent-runs/:id/output answers 409 INVALID_STATE (the command is on another server). */
+  runOutputUnavailable?: boolean;
+  /** F1: every agent run route answers 404 AGENT_RUNS_DISABLED. */
+  runsDisabled?: boolean;
+  /** F5: how many machines still fit (fan-out and agent comparisons); default: the machine quota minus machines. */
+  capacityLeft?: number;
+}
+
+/** F5 agent comparison (POST/GET /agent-run-groups). */
+export interface FakeGroup {
+  id: string;
+  name: string | null;
+  repoUrl: string;
+  branch: string | null;
+  task: string;
+  status: string;
+  totalCostKurus: number | null;
+  runs: Array<Record<string, unknown>>;
+  createdAt: string;
+}
+
+export interface FakeRun {
+  id: string;
+  status: string;
+  agent: string;
+  repoUrl: string;
+  branch: string | null;
+  task: string;
+  size: string;
+  timeoutMinutes: number;
+  destroyOnFinish: boolean;
+  secrets: string[];
+  machineId: string | null;
+  failureReason: string | null;
+  exitCode: number | null;
+  changedFiles: number | null;
+  diffStat: string | null;
+  outputTail: string | null;
+  cancelRequested: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+let runCounter = 0;
+export function fakeRun(overrides: Partial<FakeRun> = {}): FakeRun {
+  runCounter += 1;
+  return {
+    id: `run_${String(runCounter).padStart(32, '0')}`,
+    status: 'succeeded',
+    agent: 'claude-code',
+    repoUrl: 'https://github.com/acme/web',
+    branch: null,
+    task: 'Fix the failing test',
+    size: 'small',
+    timeoutMinutes: 30,
+    destroyOnFinish: false,
+    secrets: [],
+    machineId: 'sbx_ar_000000000000000000000001',
+    failureReason: null,
+    exitCode: 0,
+    changedFiles: 2,
+    diffStat: ' a.ts | 2 +-\n b.ts | 1 +',
+    outputTail: 'all done\n',
+    cancelRequested: false,
+    startedAt: '2026-12-06T10:31:44.000Z',
+    finishedAt: '2026-12-06T10:42:07.000Z',
+    createdAt: '2026-12-06T10:30:00.000Z',
+    updatedAt: '2026-12-06T10:42:07.000Z',
+    ...overrides,
+  };
 }
 
 /** GET /credits body (kuruş); mirrors the server's CreditOverview. */
@@ -322,6 +398,15 @@ export class FakeApi {
   budgets: Array<Record<string, unknown>> = [];
   budgetSpentKurus = 0;
   snapshots: FakeSnapshot[] = [];
+  /** F5 agent comparisons. */
+  groups: FakeGroup[] = [];
+  /** F1 agent runs (POST/GET /agent-runs ...); runs created through POST advance one status per GET /agent-runs/:id. */
+  runs: FakeRun[] = [];
+  /** Ids of runs that move on with each GET /agent-runs/:id (all runs started with POST; tests may add their own). */
+  readonly advancing = new Set<string>();
+  /** Runs whose live output was read; a running run ends on the GET after that (at once with runOutputUnavailable). */
+  private readonly streamed = new Set<string>();
+  private readonly runningPolls = new Map<string, number>();
   /** Snapshots taken through POST /snapshots; only these advance on list calls. */
   private readonly inFlight = new Set<string>();
   private server: Server | undefined;
@@ -391,12 +476,227 @@ export class FakeApi {
       this.inFlight.add(snapshot.snapshotId);
       return data(res, 202, snapshot);
     }
+    if (segments.length === 3 && segments[2] === 'fanout' && method === 'POST') {
+      return this.handleFanout(segments[1] as string, (body ?? {}) as Record<string, unknown>, res);
+    }
     if (segments.length === 2 && method === 'DELETE') {
       const found = this.snapshots.find((s) => s.snapshotId === segments[1]);
       if (!found) return error(res, 404, 'SNAPSHOT_NOT_FOUND', 'Snapshot not found');
       this.snapshots = this.snapshots.filter((s) => s !== found);
       res.writeHead(204);
       res.end();
+      return;
+    }
+    return error(res, 404, 'NOT_FOUND');
+  }
+
+
+  private advanceRun(run: FakeRun): void {
+    if (!this.advancing.has(run.id)) return;
+    const order = ['queued', 'provisioning', 'running'];
+    const at = order.indexOf(run.status);
+    if (at !== -1 && at < order.length - 1) {
+      run.status = order[at + 1] ?? run.status;
+      if (run.status === 'running') run.startedAt = '2026-12-06T10:31:44.000Z';
+      return;
+    }
+    if (run.status !== 'running') return;
+    // A run nobody streams (--json) ends after a few polls, like a real one ending by itself.
+    const polls = (this.runningPolls.get(run.id) ?? 0) + 1;
+    this.runningPolls.set(run.id, polls);
+    if (!this.options.runOutputUnavailable && !this.streamed.has(run.id) && polls < 3) return;
+    const ends = this.options.runEnds ?? 'succeeded';
+    run.status = ends;
+    run.finishedAt = '2026-12-06T10:42:07.000Z';
+    run.outputTail = 'all done\n';
+    run.exitCode = ends === 'succeeded' ? 0 : ends === 'failed' ? 2 : null;
+    run.changedFiles = ends === 'succeeded' ? 2 : null;
+    run.diffStat = ends === 'succeeded' ? ' a.ts | 2 +-\n b.ts | 1 +' : null;
+    run.failureReason = ends === 'failed' ? 'agent_failed' : null;
+    this.advancing.delete(run.id);
+  }
+
+  /** Machines that still fit (fan-out and comparisons). */
+  private capacity(): number {
+    return this.options.capacityLeft ?? Math.max(0, (this.options.quotaLimit ?? 2) - this.machines.length);
+  }
+
+  /** Answers the whole-request refusal of a fan-out or a comparison; true when `requested` machines do not fit. */
+  private capacityError(requested: number, res: ServerResponse): boolean {
+    const remaining = this.capacity();
+    if (this.options.creditExhausted) {
+      error(res, 402, 'CREDIT_INSUFFICIENT', 'server text', { requested, remaining: 0, balanceKurus: 0 });
+      return true;
+    }
+    if (requested > remaining) {
+      const limit = this.options.quotaLimit ?? 2;
+      error(res, 402, 'PLAN_LIMIT_MACHINES', 'server text', {
+        resource: 'machines',
+        limit,
+        used: limit - remaining,
+        planBased: true,
+        paymentsEnabled: false,
+        requested,
+        remaining,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private handleFanout(snapshotId: string, input: Record<string, unknown>, res: ServerResponse): void {
+    const source = this.snapshots.find((s) => s.snapshotId === snapshotId);
+    if (!source) return error(res, 404, 'SNAPSHOT_NOT_FOUND', 'Snapshot not found');
+    if (source.status !== 'ready') return error(res, 409, 'SNAPSHOT_NOT_READY');
+    const count = Number(input['count']);
+    if (!Number.isInteger(count) || count < 1 || count > 10) return error(res, 400, 'VALIDATION', 'bad count');
+    const allOrNothing = input['allOrNothing'] !== false;
+    const remaining = this.capacity();
+    if (allOrNothing || remaining === 0) {
+      if (this.capacityError(allOrNothing ? count : 1, res)) return;
+    }
+    const prefix = typeof input['namePrefix'] === 'string' ? input['namePrefix'] : source.name;
+    const size: FakeSize = isFakeSize(input['size']) ? input['size'] : 'small';
+    const created: FakeMachine[] = [];
+    const failed: Array<{ index: number; name: string; code: string }> = [];
+    for (let i = 1; i <= count; i += 1) {
+      const name = `${prefix}-${i}`;
+      if (created.length >= remaining) failed.push({ index: i, name, code: 'PLAN_LIMIT_MACHINES' });
+      else if (this.machines.some((m) => m.name === name)) failed.push({ index: i, name, code: 'NAME_TAKEN' });
+      else {
+        const machine = fakeMachine({ name, status: 'creating', size, sourceSnapshotId: snapshotId, lastActiveAt: null });
+        this.machines.push(machine);
+        created.push(machine);
+      }
+    }
+    return data(res, 201, {
+      created: created.map(toResponse),
+      failed,
+      requested: count,
+      estimate: { hourlyKurusEach: 480, hourlyKurusTotal: 480 * count },
+    });
+  }
+
+  private handleGroups(method: string, segments: string[], body: unknown, res: ServerResponse): void {
+    if (this.options.runsDisabled) return error(res, 404, 'AGENT_RUNS_DISABLED', 'off');
+    if (segments.length === 1 && method === 'POST') {
+      const input = (body ?? {}) as Record<string, unknown>;
+      const agents = Array.isArray(input['agents']) ? (input['agents'] as string[]) : [];
+      if (agents.length < 2 || agents.length > 4 || new Set(agents).size !== agents.length) {
+        return error(res, 400, 'VALIDATION', 'agents');
+      }
+      if (this.capacityError(agents.length, res)) return;
+      const repoUrl = String(input['repoUrl'] ?? '');
+      const runs = agents.map((agent) =>
+        fakeRun({
+          status: 'running',
+          agent,
+          repoUrl,
+          task: String(input['task'] ?? ''),
+          exitCode: null,
+          changedFiles: null,
+          diffStat: null,
+          finishedAt: null,
+        }),
+      );
+      const group: FakeGroup = {
+        id: `rgrp_${String(this.groups.length + 1).padStart(32, '0')}`,
+        name: null,
+        repoUrl,
+        branch: typeof input['branch'] === 'string' ? input['branch'] : null,
+        task: String(input['task'] ?? ''),
+        status: 'running',
+        totalCostKurus: null,
+        runs: runs.map((run) => ({
+          id: run.id,
+          agent: run.agent,
+          status: run.status,
+          machineId: run.machineId,
+          destroyOnFinish: input['destroyOnFinish'] === true,
+          failureReason: null,
+          durationSeconds: null,
+          machineSeconds: 0,
+          costKurus: null,
+          exitCode: null,
+          changedFiles: null,
+          diffStat: null,
+          startedAt: run.startedAt,
+          finishedAt: null,
+        })),
+        createdAt: '2026-12-06T10:30:00.000Z',
+      };
+      this.groups.unshift(group);
+      return data(res, 202, group);
+    }
+    const group = this.groups.find((g) => g.id === segments[1]);
+    if (!group) return error(res, 404, 'AGENT_RUN_GROUP_NOT_FOUND', 'not found');
+    if (segments.length === 2 && method === 'GET') return data(res, 200, group);
+    return error(res, 404, 'NOT_FOUND');
+  }
+
+  private handleRuns(method: string, segments: string[], url: URL, body: unknown, res: ServerResponse): void {
+    if (this.options.runsDisabled) return error(res, 404, 'AGENT_RUNS_DISABLED', 'off');
+    if (segments.length === 1 && method === 'POST') {
+      const input = (body ?? {}) as Record<string, unknown>;
+      if (this.options.runLimitFull) return error(res, 409, 'AGENT_RUN_LIMIT', 'limit', { limit: 5 });
+      const repoUrl = String(input['repoUrl'] ?? '');
+      if (!/^https:\/\/(github\.com|gitlab\.com|bitbucket\.org)\/[^/@]+\/[^/@]+$/.test(repoUrl)) {
+        return error(res, 400, 'REPO_URL_INVALID', 'bad repo', { reason: 'host' });
+      }
+      const run = fakeRun({
+        status: 'queued',
+        repoUrl,
+        branch: typeof input['branch'] === 'string' ? input['branch'] : null,
+        task: String(input['task'] ?? ''),
+        agent: String(input['agent'] ?? 'claude-code'),
+        size: typeof input['size'] === 'string' ? input['size'] : 'small',
+        timeoutMinutes: typeof input['timeoutMinutes'] === 'number' ? input['timeoutMinutes'] : 30,
+        destroyOnFinish: input['destroyOnFinish'] === true,
+        secrets: Array.isArray(input['secrets']) ? (input['secrets'] as string[]) : [],
+        machineId: null,
+        exitCode: null,
+        changedFiles: null,
+        diffStat: null,
+        outputTail: null,
+        startedAt: null,
+        finishedAt: null,
+      });
+      this.runs.unshift(run);
+      this.advancing.add(run.id);
+      return data(res, 202, run);
+    }
+    if (segments.length === 1 && method === 'GET') {
+      const status = url.searchParams.get('status');
+      const agent = url.searchParams.get('agent');
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? '20'), 50);
+      const filtered = this.runs.filter((r) => (!status || r.status === status) && (!agent || r.agent === agent));
+      return send(res, 200, {
+        data: filtered.slice((page - 1) * limit, page * limit),
+        pagination: { page, limit, total: filtered.length, totalPages: Math.max(1, Math.ceil(filtered.length / limit)) },
+        meta: { timestamp: 'x' },
+      });
+    }
+    const run = this.runs.find((r) => r.id === segments[1]);
+    if (!run) return error(res, 404, 'AGENT_RUN_NOT_FOUND', 'not found');
+    if (segments.length === 2 && method === 'GET') {
+      this.advanceRun(run);
+      return data(res, 200, run);
+    }
+    if (segments.length === 3 && segments[2] === 'cancel' && method === 'POST') {
+      if (['succeeded', 'failed', 'timed_out', 'cancelled'].includes(run.status)) {
+        return error(res, 409, 'AGENT_RUN_NOT_CANCELLABLE', 'ended', { status: run.status });
+      }
+      run.cancelRequested = true;
+      return data(res, 202, run);
+    }
+    if (segments.length === 3 && segments[2] === 'output' && method === 'GET') {
+      if (this.options.runOutputUnavailable || run.status !== 'running') {
+        return error(res, 409, 'INVALID_STATE', 'no live output');
+      }
+      this.streamed.add(run.id);
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-sse-data-encoding': 'json' });
+      res.end('event: stdout\ndata: "hello from the agent\\n"\n\nevent: exit\ndata: 0\n\n');
       return;
     }
     return error(res, 404, 'NOT_FOUND');
@@ -496,6 +796,8 @@ export class FakeApi {
     }
     if (segments[0] === 'credits' && segments[1] === 'budgets') return this.handleBudgets(method, segments, body, res);
     if (segments[0] === 'snapshots') return this.handleSnapshots(method, segments, url, body, res);
+    if (segments[0] === 'agent-runs') return this.handleRuns(method, segments, url, body, res);
+    if (segments[0] === 'agent-run-groups') return this.handleGroups(method, segments, body, res);
     if (segments[0] !== 'sandboxes') return error(res, 404, 'NOT_FOUND');
 
     if (segments.length === 1 && method === 'GET') {

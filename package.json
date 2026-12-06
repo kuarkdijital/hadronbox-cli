@@ -1,6 +1,6 @@
 {
   "name": "hadronbox",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "hadronbox.tr makineleri için komut satırı aracı (CLI for hadronbox.tr sandboxes)",
   "type": "module",
   "license": "Apache-2.0",

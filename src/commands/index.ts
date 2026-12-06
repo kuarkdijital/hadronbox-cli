@@ -7,8 +7,10 @@ import { execCommand } from './exec';
 import { helpCommand } from './help';
 import { MACHINE_SHORTCUTS, machinesCommand } from './machines';
 import { portsCommand } from './ports';
+import { runCommand, runsCommand } from './runs';
 import { shCommand } from './sh';
 import { snapshotsCommand } from './snapshots';
+import { schedulesCommand } from './schedules';
 import { servicesCommand } from './services';
 import { toolsCommand } from './tools';
 import type { CommandSpec } from './types';
@@ -16,7 +18,7 @@ import { versionCommand } from './version';
 
 /**
  * Command registry. Order is the order shown in `hb --help`. Machine subcommands are also reachable at the top level
- * (`hb ls`, `hb rm web`; hidden shortcuts). Also exec, sh, cp, ports, snapshots and tools.
+ * (`hb ls`, `hb rm web`; hidden shortcuts). Also exec, sh, cp, run / runs (agent runs), ports, snapshots and tools.
  */
 export const COMMANDS: readonly CommandSpec[] = [
   ...AUTH_COMMANDS,
@@ -24,12 +26,15 @@ export const COMMANDS: readonly CommandSpec[] = [
   execCommand,
   shCommand,
   cpCommand,
+  runCommand,
+  runsCommand,
   portsCommand,
   snapshotsCommand,
   creditsCommand,
   diskCommand,
   toolsCommand,
   servicesCommand,
+  schedulesCommand,
   configCommand,
   helpCommand,
   versionCommand,
