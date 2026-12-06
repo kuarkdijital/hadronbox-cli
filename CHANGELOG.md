@@ -2,6 +2,13 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [0.6.0] - 2026-12-06
+
+- **`hb schedules add-agent <ad> --cron <cron> --repo <adres> --task <metin|@dosya> --agent <ajan>`:** Zamanlanmış ajan işi. Her çalışmada yeni bir makinede ajan çalıştırması açılır, iş bitince makine silinir; kredi ve harcama sınırı her seferinde denetlenir. `--branch`, `--secret <AD>` (tekrarlanabilir), `--size`, `--timeout <dk>` seçenekleri var. En kısa aralık 1 saat; organizasyon başına sınır komut işleriyle ortak 5. Ajan işi adıyla anılır (`hb schedules run|rm|enable|disable|runs <ad>`).
+- **`hb schedules ls --agent`:** Ajan işlerini repo ve ajanla listeler. `hb schedules runs` ajan işlerinde ajan çalıştırması kimliğini ve açılan PR'ı gösterir (`hb runs show <id>`).
+- **Hata kodları:** `SCHEDULE_AGENT_DISABLED` eklendi; geçersiz zamanlama mesajı ajan işlerindeki 1 saatlik sınırı da söyler.
+- **Bilinen sınırlar:** `add-agent` ve `ls --agent` güncel API'yi ister.
+
 ## [0.5.0] - 2026-12-06
 
 - **`hb schedules ls | add | rm | run | runs | enable | disable | trigger-token`:** Makinede belirli saatlerde (cron, İstanbul saati, en kısa aralık 15 dk) ya da dışarıdan bir POST ile komut çalıştırır; iş `sch_…` kimliği ya da `<makine>/<iş adı>` ile anılır. `add --cron --timeout <dk> -- <komut>`, `runs --output`, `rm --yes`, `trigger-token` token'ı yalnız bir kez verir. Organizasyon başına en çok 5 iş, yeni organizasyonlarda ilk 7 gün kapalı, üst üste 3 başarısız çalıştırma işi devre dışı bırakır. Yazma işlemleri owner/admin ve `schedules:write` kapsamı ister; güncel API ister.

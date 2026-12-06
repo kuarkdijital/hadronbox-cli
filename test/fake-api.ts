@@ -94,7 +94,7 @@ export interface FakeApiOptions {
   ledger?: Array<Record<string, unknown>>;
   /** Reject creates with 402 CREDIT_INSUFFICIENT. */
   creditExhausted?: boolean;
-  /** F7: reject creates with 402 BUDGET_EXCEEDED. */
+  /** Reject creates with 402 BUDGET_EXCEEDED. */
   budgetExceeded?: boolean;
   /** Snapshots taken with POST /snapshots go pending → creating → ready (or failed) over the next GET /snapshots calls. */
   snapshotEnds?: 'ready' | 'failed';
@@ -102,19 +102,19 @@ export interface FakeApiOptions {
   snapshotLimitFull?: boolean;
   /** GET /workspace body (the persistent disk); PUT /workspace/size records a grow on it. */
   workspace?: Record<string, unknown>;
-  /** F1: how a run started with POST /agent-runs ends (it advances one status per GET /agent-runs/:id). Default succeeded. */
+  /** How a run started with POST /agent-runs ends (it advances one status per GET /agent-runs/:id). Default succeeded. */
   runEnds?: 'succeeded' | 'failed' | 'timed_out' | 'cancelled';
-  /** F1: reject POST /agent-runs with 409 AGENT_RUN_LIMIT. */
+  /** Reject POST /agent-runs with 409 AGENT_RUN_LIMIT. */
   runLimitFull?: boolean;
-  /** F1: GET /agent-runs/:id/output answers 409 INVALID_STATE (the command is on another server). */
+  /** GET /agent-runs/:id/output answers 409 INVALID_STATE (the command is on another server). */
   runOutputUnavailable?: boolean;
-  /** F1: every agent run route answers 404 AGENT_RUNS_DISABLED. */
+  /** Every agent run route answers 404 AGENT_RUNS_DISABLED. */
   runsDisabled?: boolean;
-  /** F5: how many machines still fit (fan-out and agent comparisons); default: the machine quota minus machines. */
+  /** How many machines still fit (fan-out and agent comparisons); default: the machine quota minus machines. */
   capacityLeft?: number;
 }
 
-/** F5 agent comparison (POST/GET /agent-run-groups). */
+/** Agent comparison (POST/GET /agent-run-groups). */
 export interface FakeGroup {
   id: string;
   name: string | null;
@@ -324,6 +324,7 @@ export const ME = {
   auth: { type: 'api_key' as const, apiKey: { id: 'key_1', name: 'dizüstü' } },
   // Always false for API keys (operator console visibility, sessions only).
   platformOperator: false,
+  features: { agentRuns: true },
   credit: null,
   // The CLI never blocks on it (API keys keep working, with a Warning header on writes).
   consentRequired: false,
@@ -394,13 +395,13 @@ export class FakeApi {
 
   readonly requests: RecordedRequest[] = [];
   machines: FakeMachine[] = [];
-  /** F7 spend budgets (GET/POST/PATCH/DELETE /credits/budgets); spend is `budgetSpentKurus`. */
+  /** Spend budgets (GET/POST/PATCH/DELETE /credits/budgets); spend is `budgetSpentKurus`. */
   budgets: Array<Record<string, unknown>> = [];
   budgetSpentKurus = 0;
   snapshots: FakeSnapshot[] = [];
-  /** F5 agent comparisons. */
+  /** Agent comparisons. */
   groups: FakeGroup[] = [];
-  /** F1 agent runs (POST/GET /agent-runs ...); runs created through POST advance one status per GET /agent-runs/:id. */
+  /** Agent runs (POST/GET /agent-runs ...); runs created through POST advance one status per GET /agent-runs/:id. */
   runs: FakeRun[] = [];
   /** Ids of runs that move on with each GET /agent-runs/:id (all runs started with POST; tests may add their own). */
   readonly advancing = new Set<string>();

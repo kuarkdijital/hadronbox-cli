@@ -64,7 +64,7 @@ function runIdArg(ctx: CommandContext): string {
 }
 
 /** `--task <text>` or `--task @file` (the file is read as UTF-8). */
-async function readTask(raw: string): Promise<string> {
+export async function readTask(raw: string): Promise<string> {
   let text = raw;
   if (raw.startsWith('@')) {
     const path = raw.slice(1);
