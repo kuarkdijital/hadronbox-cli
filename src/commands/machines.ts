@@ -9,7 +9,7 @@ import {
   type Quota,
 } from '../api/machines';
 import { resolveMachine } from '../api/resolve-machine';
-import { resolveSnapshot, SNAPSHOT_ID_PATTERN } from '../api/snapshots';
+import { FANOUT_MAX_COUNT, fanoutSnapshot, resolveSnapshot, SNAPSHOT_ID_PATTERN } from '../api/snapshots';
 import { CliError, cliError } from '../errors/cli-error';
 import { ExitCode } from '../errors/exit-codes';
 import { apiPath, type ApiClient } from '../http/client';
@@ -25,6 +25,7 @@ import {
   renderTable,
   statusLabel,
 } from '../format';
+import { formatKurus } from './credits';
 import { TOOL_OPTION, toolIds } from './tools';
 import type { CommandContext, CommandSpec } from './types';
 
@@ -143,19 +144,110 @@ export function generateMachineName(pick: (max: number) => number = randomInt): 
   return `hb-${word}-${String(pick(99) + 1).padStart(2, '0')}`;
 }
 
+interface FanoutOptions {
+  count: number;
+  prefix: string | undefined;
+  partial: boolean;
+}
+
+const FANOUT_PREFIX_PATTERN = /^[a-z0-9][a-z0-9-]{0,34}$/;
+
+/** `--count` / `--prefix` / `--partial` of `machines create`; null when no fan-out was asked for. */
+function fanoutOptions(ctx: CommandContext, snapshot: string | undefined, given: string | undefined): FanoutOptions | null {
+  const rawCount = stringValue(ctx.args.values, 'count');
+  const prefix = stringValue(ctx.args.values, 'prefix');
+  const partial = booleanValue(ctx.args.values, 'partial');
+  if (rawCount === undefined) {
+    if (prefix !== undefined) throw cliError('MISSING_ARGUMENT', { name: '--count' });
+    if (partial) throw cliError('MISSING_ARGUMENT', { name: '--count' });
+    return null;
+  }
+  if (snapshot === undefined) throw cliError('MISSING_ARGUMENT', { name: '--from-snapshot' });
+  if (!/^\d{1,2}$/.test(rawCount) || Number(rawCount) < 1 || Number(rawCount) > FANOUT_MAX_COUNT) {
+    throw cliError('INVALID_OPTION_VALUE', { option: '--count', value: rawCount, allowed: `1–${FANOUT_MAX_COUNT}` });
+  }
+  if (given !== undefined) {
+    throw cliError('CONFLICTING_OPTIONS', { first: ctx.lang === 'tr' ? '<ad>' : '<name>', second: '--count' });
+  }
+  if (stringValue(ctx.args.values, 'idle-timeout') !== undefined) {
+    throw cliError('CONFLICTING_OPTIONS', { first: '--idle-timeout', second: '--count' });
+  }
+  if (booleanValue(ctx.args.values, 'no-auto-pause')) {
+    throw cliError('CONFLICTING_OPTIONS', { first: '--no-auto-pause', second: '--count' });
+  }
+  if (prefix !== undefined && !FANOUT_PREFIX_PATTERN.test(prefix)) {
+    throw cliError('INVALID_OPTION_VALUE', {
+      option: '--prefix',
+      value: prefix,
+      allowed: ctx.lang === 'tr' ? 'küçük harf, rakam, "-" (en çok 35 karakter)' : 'lowercase letters, digits, "-" (at most 35 characters)',
+    });
+  }
+  return { count: Number(rawCount), prefix, partial };
+}
+
+/**
+ * `machines create --from-snapshot <s> --count N`: one request opens the machines. All-or-nothing unless `--partial`;
+ * machine names go to stdout (one per line), the cost estimate and the failures to stderr. A partial result exits 6.
+ */
+async function runFanout(
+  ctx: CommandContext,
+  api: ApiClient,
+  snapshotId: string,
+  fan: FanoutOptions,
+  size: string | undefined,
+): Promise<void> {
+  const result = await fanoutSnapshot(api, snapshotId, {
+    count: fan.count,
+    ...(fan.prefix === undefined ? {} : { namePrefix: fan.prefix }),
+    ...(size === undefined ? {} : { size }),
+    allOrNothing: !fan.partial,
+  });
+  const names = result.created.map((machine) => machine.name);
+  if (!ctx.out.json) {
+    ctx.out.info(
+      ctx.lang === 'tr'
+        ? `${result.requested} makineden ${names.length} tanesi açıldı.`
+        : `${names.length} of ${result.requested} machines opened.`,
+    );
+    if (result.hourlyKurusEach !== null && names.length > 0) {
+      const total = formatKurus(result.hourlyKurusEach * names.length);
+      ctx.out.info(
+        ctx.lang === 'tr'
+          ? `Tahmini maliyet: saatte yaklaşık ${total} (${names.length} makine × ${formatKurus(result.hourlyKurusEach)}).`
+          : `Estimated cost: about ${total} per hour (${names.length} machines × ${formatKurus(result.hourlyKurusEach)}).`,
+      );
+    }
+  }
+  ctx.out.result(names.join('\n'), result.raw);
+  if (result.failed.length > 0) {
+    const failed = result.failed.map((item) => `${item.name} (${item.code})`).join(', ');
+    throw cliError(
+      'FANOUT_PARTIAL',
+      { created: names.length, requested: result.requested, failed },
+      { details: { failed: result.failed.map((item) => ({ index: item.index, name: item.name, code: item.code })) } },
+    );
+  }
+}
+
 const createCommand: CommandSpec = {
   name: 'create',
   aliases: ['new'],
   summary: { tr: 'Yeni makine oluşturur; adı stdout’a yazar', en: 'Create a machine; prints its name on stdout' },
   usage:
-    'machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad>] [--idle-timeout <dakika>] [--no-auto-pause] [--tool <araç>]...',
+    'machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad> [--count <n> [--prefix <ön ek>] [--partial]]] [--idle-timeout <dakika>] [--no-auto-pause] [--tool <araç>]...',
   examples: [
     'hb machines create',
     'hb create web --size medium',
     'hb create web --tool claude-code --tool node',
     'hb create web2 --from-snapshot web-ilk',
+    'hb create --from-snapshot web-ilk --count 3 --prefix deney',
+    'hb create --from-snapshot web-ilk --count 5 --partial',
     'NAME=$(hb create) && hb status "$NAME"',
   ],
+  notes: {
+    tr: '--count ile aynı snapshot’tan 1–10 makine birden açılır (ad: <ön ek>-1, <ön ek>-2 …; ön ek verilmezse snapshot adı). Makine sınırı, bakiye ve harcama sınırı önceden denetlenir: hepsi sığmıyorsa hiçbiri açılmaz ve istenen / açılabilen sayı yazılır. --partial ile sığan kadarı açılır; açılamayanlar listelenir ve çıkış kodu 6 olur. Saatlik tahmini maliyet yazılır.',
+    en: '--count opens 1–10 machines from the same snapshot at once (names: <prefix>-1, <prefix>-2 …; the snapshot name when no prefix is given). The machine limit, the balance and the spend budget are checked first: if not all fit, none opens and the requested / available count is printed. --partial opens as many as fit; the rest are listed and the exit code is 6. The estimated hourly cost is printed.',
+  },
   maxPositionals: 1,
   options: {
     size: {
@@ -185,6 +277,29 @@ const createCommand: CommandSpec = {
       valueName: 'snp_…',
       hidden: true,
       description: { tr: '--from-snapshot için eski ad (yalnız id)', en: 'Older name of --from-snapshot (id only)' },
+    },
+    count: {
+      type: 'string',
+      valueName: 'n',
+      description: {
+        tr: `--from-snapshot ile birlikte: aynı snapshot’tan kaç makine açılsın (1–${FANOUT_MAX_COUNT})`,
+        en: `With --from-snapshot: how many machines to open from the snapshot (1–${FANOUT_MAX_COUNT})`,
+      },
+    },
+    prefix: {
+      type: 'string',
+      valueName: 'ön ek',
+      description: {
+        tr: '--count ile: makine adı ön eki (<ön ek>-1 …); verilmezse snapshot adı',
+        en: 'With --count: machine name prefix (<prefix>-1 …); the snapshot name when omitted',
+      },
+    },
+    partial: {
+      type: 'boolean',
+      description: {
+        tr: '--count ile: hepsi sığmıyorsa sığan kadarını aç (varsayılan: hiçbirini açma)',
+        en: 'With --count: if not all fit, open as many as fit (default: open none)',
+      },
     },
     'idle-timeout': IDLE_TIMEOUT_OPTION,
     'no-auto-pause': NO_AUTO_PAUSE_OPTION,
@@ -230,6 +345,8 @@ const createCommand: CommandSpec = {
       // The API takes an id; a name is resolved here (and must exist before a machine is created).
       base.snapshotId = SNAPSHOT_ID_PATTERN.test(snapshot) ? snapshot : (await resolveSnapshot(api, snapshot)).id;
     }
+    const fan = fanoutOptions(ctx, snapshot, given);
+    if (fan !== null) return runFanout(ctx, api, base.snapshotId as string, fan, size);
     let machine: Machine | undefined;
     for (let attempt = 0; machine === undefined; attempt += 1) {
       const name = given ?? generateMachineName();

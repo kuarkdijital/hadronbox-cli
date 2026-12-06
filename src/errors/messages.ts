@@ -95,6 +95,11 @@ export const CLI_ERRORS = {
     tr: 'Makine bulunamadı: {name}',
     en: 'Machine not found: {name}',
   },
+  SCHEDULE_JOB_NOT_FOUND: {
+    exit: ExitCode.NOT_FOUND,
+    tr: 'Zamanlanmış iş bulunamadı: {name}. Liste: hb schedules ls <makine>',
+    en: 'Scheduled job not found: {name}. List: hb schedules ls <machine>',
+  },
   SNAPSHOT_NOT_FOUND_BY_REF: {
     exit: ExitCode.NOT_FOUND,
     tr: 'Snapshot bulunamadı: {name}. Listelemek için: hb snapshots ls',
@@ -109,6 +114,56 @@ export const CLI_ERRORS = {
     exit: ExitCode.NETWORK,
     tr: 'Snapshot {minutes} dakikada hazır olmadı: {name}. Arka planda sürüyor; durumu görmek için: hb snapshots ls',
     en: 'The snapshot was not ready after {minutes} minutes: {name}. It keeps running; check: hb snapshots ls',
+  },
+  RUN_TASK_TOO_LONG: {
+    exit: ExitCode.USAGE,
+    tr: 'Görev {limit} karakteri aşıyor ({size} karakter). Kısalt ya da adımlara böl.',
+    en: 'The task exceeds {limit} characters ({size} characters). Shorten it or split it into steps.',
+  },
+  RUN_TASK_FILE_UNREADABLE: {
+    exit: ExitCode.USAGE,
+    tr: 'Görev dosyası okunamadı: {path} ({reason})',
+    en: 'Could not read the task file: {path} ({reason})',
+  },
+  RUN_ID_INVALID: {
+    exit: ExitCode.USAGE,
+    tr: 'Çalıştırma kimliği geçersiz: "{value}". Biçim: run_ ve 32 onaltılık karakter; listelemek için: hb runs ls',
+    en: 'Invalid run id: "{value}". Format: run_ followed by 32 hex characters; list them: hb runs ls',
+  },
+  GROUP_ID_INVALID: {
+    exit: ExitCode.USAGE,
+    tr: 'Karşılaştırma kimliği geçersiz: "{value}". Biçim: rgrp_ ve 32 onaltılık karakter; kimlik, hb run --agents çıktısındadır',
+    en: 'Invalid comparison id: "{value}". Format: rgrp_ followed by 32 hex characters; the id is printed by hb run --agents',
+  },
+  AGENTS_INVALID: {
+    exit: ExitCode.USAGE,
+    tr: '--agents 2 ile 4 farklı ajan ister (virgülle ayır): {value}. Geçerli ajanlar: {allowed}',
+    en: '--agents needs 2 to 4 different agents (comma separated): {value}. Valid agents: {allowed}',
+  },
+  FANOUT_PARTIAL: {
+    exit: ExitCode.INVALID_STATE,
+    tr: '{requested} makineden {created} tanesi açıldı; açılamayanlar: {failed}',
+    en: '{created} of {requested} machines were opened; not opened: {failed}',
+  },
+  AGENT_RUN_FAILED: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Ajan çalıştırması başarısız oldu: {id} ({reason}). Ayrıntı: hb runs show {id}',
+    en: 'The agent run failed: {id} ({reason}). Details: hb runs show {id}',
+  },
+  AGENT_RUN_TIMED_OUT: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Ajan çalıştırması süre sınırında bitmedi: {id}. Ayrıntı: hb runs show {id}',
+    en: 'The agent run did not finish within its time limit: {id}. Details: hb runs show {id}',
+  },
+  AGENT_RUN_CANCELLED: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Ajan çalıştırması iptal edildi: {id}',
+    en: 'The agent run was cancelled: {id}',
+  },
+  AGENT_RUN_FOLLOW_TIMEOUT: {
+    exit: ExitCode.NETWORK,
+    tr: 'Çalıştırma {minutes} dakikada bitmedi: {id}. Sunucuda sürüyor; durumu görmek için: hb runs show {id}',
+    en: 'The run did not end within {minutes} minutes: {id}. It keeps running; check: hb runs show {id}',
   },
   INVALID_ENV_VALUE: {
     exit: ExitCode.USAGE,
@@ -614,6 +669,64 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Bu hedef için zaten bir bütçe var; hb credits budget set ile değiştir.',
     en: 'This target already has a budget; change it with hb credits budget set.',
   },
+  // Scheduled jobs (hb schedules).
+  SCHEDULE_NOT_FOUND: {
+    tr: 'Bu zamanlanmış iş bulunamadı; güncel liste: hb schedules ls <makine>',
+    en: 'This scheduled job was not found; current list: hb schedules ls <machine>',
+  },
+  SCHEDULE_LIMIT: {
+    tr: 'Bir organizasyonda en fazla 5 zamanlanmış iş olabilir. Yenisini eklemek için birini sil: hb schedules rm <iş>',
+    en: 'An organization can have at most 5 scheduled jobs. Delete one to add another: hb schedules rm <job>',
+  },
+  SCHEDULE_NEW_ORGANIZATION: {
+    tr: 'Yeni organizasyonlarda zamanlanmış iş oluşturma ilk 7 gün kapalıdır (kötüye kullanımı önlemek için). Süre dolunca yeniden dene.',
+    en: 'Creating scheduled jobs is closed during the first 7 days of a new organization (to prevent abuse). Try again after that.',
+  },
+  SCHEDULE_CRON_INVALID: {
+    tr: 'Zamanlama ifadesi geçersiz. 5 alanlı cron kullan (dakika saat gün ay haftanın-günü, İstanbul saati); en kısa aralık 15 dakikadır.',
+    en: 'The schedule expression is invalid. Use a 5-field cron (minute hour day month weekday, Istanbul time); the shortest interval is 15 minutes.',
+  },
+  SCHEDULE_DISABLED: {
+    tr: 'Bu iş devre dışı. Etkinleştir: hb schedules enable <iş>',
+    en: 'This job is disabled. Enable it: hb schedules enable <job>',
+  },
+  TRIGGER_UNAUTHORIZED: {
+    tr: 'Tetik isteği yetkilendirilemedi: token ya da imza geçersiz.',
+    en: 'The trigger request was not authorised: the token or signature is invalid.',
+  },
+  TRIGGER_PAYLOAD_TOO_LARGE: {
+    tr: 'Tetik isteğinin gövdesi çok büyük.',
+    en: 'The trigger request body is too large.',
+  },
+  // Agent runs (hb run, hb runs).
+  AGENT_RUNS_DISABLED: {
+    tr: 'Ajan çalıştırma şu an kapalı. Daha sonra tekrar dene.',
+    en: 'Agent runs are turned off right now. Try again later.',
+  },
+  AGENT_RUN_NOT_FOUND: {
+    tr: 'Bu çalıştırma bulunamadı; güncel liste: hb runs ls',
+    en: 'This run was not found; current list: hb runs ls',
+  },
+  REPO_URL_INVALID: {
+    tr: 'Repo adresi kabul edilmedi. Adres https:// ile başlamalı ve github.com, gitlab.com ya da bitbucket.org üzerinde olmalı; kullanıcı adı, parola, port ve sorgu içeremez. Özel repolar henüz desteklenmiyor.',
+    en: 'The repository address was not accepted. It must start with https:// and be on github.com, gitlab.com or bitbucket.org, with no user name, password, port or query. Private repositories are not supported yet.',
+  },
+  AGENT_RUN_SECRET_NOT_FOUND: {
+    tr: 'Verdiğin secret adlarından biri organizasyonunda yok. Adları panelde Secret’lar sayfasından kontrol et.',
+    en: 'One of the secret names you gave does not exist in your organization. See the Secrets page in the panel.',
+  },
+  AGENT_RUN_NOT_CANCELLABLE: {
+    tr: 'Bu çalıştırma zaten bitti; iptal edilemez. Durum: hb runs show <id>',
+    en: 'This run has already ended and cannot be cancelled. Status: hb runs show <id>',
+  },
+  AGENT_RUN_GROUP_NOT_FOUND: {
+    tr: 'Bu karşılaştırma bulunamadı; kimlik, hb run --agents çıktısındadır.',
+    en: 'This comparison was not found; the id is printed by hb run --agents.',
+  },
+  AGENT_RUN_LIMIT: {
+    tr: 'Aynı anda en fazla 5 bitmemiş çalıştırman olabilir. Biri bitince tekrar dene (hb runs ls) ya da birini iptal et (hb runs cancel <id>).',
+    en: 'You can have at most 5 unfinished runs at a time. Try again when one ends (hb runs ls) or cancel one (hb runs cancel <id>).',
+  },
   // Command scan (hb exec). Fallback when the API's details are missing; COMMAND_BLOCKED_* below use them.
   COMMAND_BLOCKED: {
     tr: 'Güvenlik taraması komutu çalıştırmadı; komut başlamadı. Komutun bir parçası engelli bir ağ adresi ya da yol gibi göründü.',
@@ -645,6 +758,25 @@ export const COMMAND_BLOCKED_POLICY_REASONS: Readonly<Record<string, Localized>>
   escape_path: {
     tr: 'makinenin dışına çıkan bir yol (Docker soketi, SSH anahtarı ya da sistem soketi)',
     en: 'is a path out of the machine (Docker socket, SSH key or system socket)',
+  },
+};
+
+/**
+ * Whole-request refusals of a fan-out or an agent comparison (`details { requested, remaining }`): the sentence names
+ * what was asked and what fits. Keyed by the API code.
+ */
+export const CAPACITY_SHORT: Readonly<Record<string, Localized>> = {
+  PLAN_LIMIT_MACHINES: {
+    tr: '{requested} makine istendi ama aynı anda en fazla {limit} makine açılabilir ({used} makine kullanımda, {remaining} makine daha açılabilir). Sayıyı azalt; hb machines create için --partial sığan kadarını açar.',
+    en: '{requested} machines were requested but at most {limit} machines can be open at the same time ({used} in use, {remaining} more can open). Ask for fewer; with hb machines create, --partial opens as many as fit.',
+  },
+  CREDIT_INSUFFICIENT: {
+    tr: '{requested} makine istendi ama bakiyen en fazla {remaining} makineyi başlatmaya yetiyor. Bakiye yükle: hb credits',
+    en: '{requested} machines were requested but your balance covers starting at most {remaining}. Top up: hb credits',
+  },
+  BUDGET_EXCEEDED: {
+    tr: '{requested} makine istendi ama bu ayki harcama sınırı en fazla {remaining} makineye yetiyor. Sınırı gör: hb credits budget ls',
+    en: '{requested} machines were requested but this month’s spend budget covers at most {remaining}. See the budgets: hb credits budget ls',
   },
 };
 

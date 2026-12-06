@@ -1,7 +1,8 @@
 import { CliError, cliError } from '../errors/cli-error';
-import type { ApiClient } from '../http/client';
+import { apiPath, type ApiClient } from '../http/client';
 import { toJsonObject, type JsonObject } from '../json';
-import { obj, optStr, str } from './fields';
+import { num, obj, optNum, optStr, str } from './fields';
+import { parseMachine, type Machine } from './machines';
 
 /** Snapshot ids are `snp_<uuid>`; snapshot names (`^[a-z0-9][a-z0-9-]{1,39}$`) cannot contain "_". */
 export const SNAPSHOT_ID_PATTERN = /^snp_[0-9a-f-]{36}$/;
@@ -86,4 +87,52 @@ export async function resolveSnapshot(api: ApiClient, ref: string): Promise<Snap
   const found = (await listSnapshots(api, byId ? undefined : ref)).find((s) => (byId ? s.id === ref : s.name === ref));
   if (found === undefined) throw notFound(ref);
   return found;
+}
+
+/** Most machines one fan-out request can open (the API checks again). */
+export const FANOUT_MAX_COUNT = 10;
+
+export interface FanoutFailure {
+  readonly index: number;
+  readonly name: string;
+  readonly code: string;
+}
+
+/** `POST /snapshots/:id/fanout` result. `raw` is printed as is with --json. */
+export interface Fanout {
+  readonly created: readonly Machine[];
+  readonly failed: readonly FanoutFailure[];
+  readonly requested: number;
+  readonly hourlyKurusEach: number | null;
+  readonly raw: JsonObject;
+}
+
+export function parseFanout(value: unknown): Fanout {
+  const raw = toJsonObject(value);
+  const record = obj(raw, 'fanout');
+  const created = Array.isArray(record.created) ? record.created : [];
+  const failed = Array.isArray(record.failed) ? record.failed : [];
+  const estimate = record.estimate === undefined || record.estimate === null ? {} : obj(record.estimate, 'estimate');
+  return {
+    created: created.map(parseMachine),
+    failed: failed.map((item) => {
+      const entry = obj(item, 'failed');
+      return { index: num(entry, 'index'), name: str(entry, 'name'), code: str(entry, 'code') };
+    }),
+    requested: num(record, 'requested'),
+    hourlyKurusEach: optNum(estimate, 'hourlyKurusEach'),
+    raw,
+  };
+}
+
+export interface FanoutBody {
+  count: number;
+  namePrefix?: string;
+  size?: string;
+  allOrNothing: boolean;
+}
+
+/** Opens `count` machines from one snapshot (allOrNothing: nothing opens unless all fit). */
+export function fanoutSnapshot(api: ApiClient, snapshotId: string, body: FanoutBody): Promise<Fanout> {
+  return api.post(apiPath`/snapshots/${snapshotId}/fanout`, parseFanout, { body: { ...body } });
 }
