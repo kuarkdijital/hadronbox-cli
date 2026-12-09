@@ -133,6 +133,37 @@ hb sh web -- htop             # kabuk yerine bir komut
 - Node.js 22 veya üstü gerekir (yerleşik WebSocket); Node.js 20'de `SH_WEBSOCKET_UNAVAILABLE` döner, diğer
   komutlar çalışır. API anahtarının `machines:exec` kapsamı gerekir.
 
+## Editörle bağlan: SSH (`hb ssh-config`, `hb ssh`, 0.7.0)
+
+```sh
+hb ssh-config                 # anahtar, host anahtarları ve Host blokları (~/.hb/ssh)
+hb ssh-config --write         # ~/.ssh/config başına tek "Include ~/.hb/ssh/config" satırı (onay sorar)
+hb ssh web                    # sistemdeki ssh ile bağlan
+hb ssh web -- uname -a        # tek komut
+hb ssh-keys ls | add <dosya> | rm <ad>
+```
+
+- VS Code Remote-SSH, Cursor ve JetBrains Gateway makineyi `hb-<ad>` adıyla görür; `scp`, `sftp`, `rsync` ve `git`
+  de aynı yoldan çalışır. Yeni bir makineden sonra `hb ssh-config` komutunu yeniden çalıştır.
+- `hb ssh-config` anahtar yoksa `~/.hb/ssh/id_ed25519` oluşturur (Node.js ile, OpenSSH biçiminde; `ssh-keygen`
+  gerekmez) ve hesabına ekler. Makinelerin host anahtarlarını `~/.hb/ssh/known_hosts` dosyasına sabitler
+  (`StrictHostKeyChecking yes`; güven kökü API'nin TLS'idir). Her makine için `Host hb-<ad>` bloğu yazar.
+  `ProxyCommand` mutlak `node` ve CLI yolunu kullanır; Dock'tan açılan bir editör de bulur. Windows'ta da çalışır.
+- `--write` yalnız `~/.ssh/config` başına bir `Include` satırı ekler, başka satıra dokunmaz; satır zaten varsa bir şey
+  yapmaz. Dosya sembolik bağsa değiştirilmez, eklenecek satır yazdırılır.
+- `hb ssh-proxy`, ssh'ın `ProxyCommand`'idir; elle çalıştırılmaz. Bağlanmadan önce makinenin host anahtarını kayıtla
+  karşılaştırır, uyuşmazsa bağlanmaz (`SSH_HOST_KEY_MISMATCH`). Makine hazırlanırken 60 sn'ye kadar bekler. Hatalar
+  stderr'e tek satır yazılır.
+- Editörün yeniden bağlanması, boşta kalıp az önce duraklatılmış bir makineyi uyandırmaz (`MACHINE_PAUSED_IDLE`).
+  Editör penceresini yeniden yükle ya da `hb ssh <ad>` ile bağlan. `hb ssh` duraklatılmış makineyi önce açıkça devam
+  ettirir.
+- Bir bağlantı en fazla 3 saat sürer, sonra editör yeniden bağlanır. Anahtar silmek açık bağlantıyı kesmez.
+- SSH erişimi ortamda kapalıysa `EDGE_UNAVAILABLE` döner ("SSH erişimi şu an kapalı"). Eski imajla açılmış makine
+  bağlantıyı kabul etmez (`SSH_NOT_SUPPORTED`); makineyi yeniden oluştur.
+- Node.js 22 veya üstü (yerleşik WebSocket) ve OpenSSH istemcisi gerekir. API anahtarının `machines:exec` kapsamı
+  gerekir (`hb ssh-keys ls` için `machines:read`). Editörler kabuğun ortam değişkenlerini görmeyebilir: `hb login`
+  ile kayıtlı giriş kullan.
+
 ## Dosya kopyalama (`hb cp`, 0.3.0)
 
 ```sh
@@ -347,7 +378,7 @@ Anahtar zinciri:
 | 6   | INVALID_STATE      | 409, `INVALID_STATE`, `NAME_TAKEN`                                                                                                                             |
 | 7   | NETWORK            | Bağlantı hatası, zaman aşımı, 408, 429 (`RATE_LIMITED`), 502/503/504 (`SERVICE_UNAVAILABLE`)                                                                   |
 | 8   | CLI_UPGRADE        | 426 / `CLI_UPGRADE_REQUIRED`: bu CLI sürümü artık desteklenmiyor (`npx hadronbox@latest`)                                                                      |
-| 125 | REMOTE_NOT_STARTED | `exec` / `sh`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                         |
+| 125 | REMOTE_NOT_STARTED | `exec` / `sh`: CLI tarafında hata (uzak komut başlamadan, bağlantı koptu, `--timeout`; aşağıya bak)                                                            |
 | 130 | INTERRUPTED        | Ctrl+C / SIGINT                                                                                                                                                |
 
 Eşleme kuralı: önce API kodu belirleyicidir (`PLAN_LIMIT_*` her zaman 5 döner), API kodu yoksa HTTP durumu

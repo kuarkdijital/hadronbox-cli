@@ -7,6 +7,7 @@ import type { ApiClient } from '../http/client';
 import type { Lang, Localized } from '../i18n';
 import type { Output } from '../output';
 import type { Prompter } from '../prompt';
+import type { SshSystem } from '../ssh/system';
 import type { SocketFactory, TerminalIO } from '../terminal/io';
 
 /** Lazily created services; a command only pays for (and can only fail on) what it uses. */
@@ -49,6 +50,11 @@ export interface CommandContext {
   readonly createSocket: SocketFactory | null;
   /** Node.js version of the runtime (for messages). */
   readonly nodeVersion: string;
+  /** Operating system and home directory (SSH files under ~/.hb/ssh, the user's ~/.ssh/config). */
+  readonly platform: NodeJS.Platform;
+  readonly homedir: string;
+  /** ssh commands: raw stdio, the system ssh, this CLI's own path, clock. */
+  readonly ssh: SshSystem;
 }
 
 export interface CommandSpec {

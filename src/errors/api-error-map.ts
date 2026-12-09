@@ -9,6 +9,7 @@ import {
   COMMAND_BLOCKED_ADDRESS,
   COMMAND_BLOCKED_POLICY,
   COMMAND_BLOCKED_POLICY_REASONS,
+  EDGE_UNAVAILABLE_SSH,
   GENERIC_PLAN_LIMIT,
   IDLE_TIMEOUT_RANGE_DETAILED,
   PLAN_LIMIT_DETAILED,
@@ -239,10 +240,11 @@ export function mapApiError(input: ApiErrorInput): CliError {
       ? API_ERROR_MESSAGES[code]
       : undefined;
   if (code !== undefined && retryableKnown !== undefined) {
+    const sshOff = code === 'EDGE_UNAVAILABLE' && isRecord(body?.details) && body.details.feature === 'ssh';
     return new CliError({
       code,
       exitCode: ExitCode.NETWORK,
-      message: localize(retryableKnown, { detail: serverMessage ?? '-' }),
+      message: sshOff ? EDGE_UNAVAILABLE_SSH : localize(retryableKnown, { detail: serverMessage ?? '-' }),
       details,
       httpStatus: status,
     });
