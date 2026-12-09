@@ -378,6 +378,112 @@ export const CLI_ERRORS = {
     tr: 'Terminal bağlantısı beklenmedik biçimde kapandı (kod {code}).',
     en: 'The terminal connection closed unexpectedly (code {code}).',
   },
+  // SSH (hb ssh-proxy / hb ssh / hb ssh-config / hb ssh-keys).
+  SSH_PROXY_NEEDS_PIPE: {
+    exit: ExitCode.USAGE,
+    tr: 'hb ssh-proxy, ssh’ın ProxyCommand’i olarak çalışır; elle bağlanmak için: hb ssh <ad>',
+    en: 'hb ssh-proxy runs as ssh’s ProxyCommand; to connect by hand use: hb ssh <name>',
+  },
+  SSH_WEBSOCKET_UNAVAILABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'SSH bağlantısı için Node.js 22 veya üstü gerekir (yerleşik WebSocket; şu an {current}).',
+    en: 'SSH connections need Node.js 22 or newer (built-in WebSocket; current {current}).',
+  },
+  SSH_HOST_KEY_UNKNOWN: {
+    exit: ExitCode.GENERAL,
+    tr: 'Bu makinenin host anahtarı kayıtlı değil ({file}); bağlanılmadı. Önce: hb ssh-config --machine {machine}',
+    en: 'No host key is pinned for this machine ({file}); not connecting. First run: hb ssh-config --machine {machine}',
+  },
+  SSH_HOST_KEY_MISMATCH: {
+    exit: ExitCode.GENERAL,
+    tr: 'Makinenin host anahtarı kayıtlı olanla uyuşmuyor; bağlanılmadı. Kaydı API’den yenilemek için: hb ssh-config --machine {machine}',
+    en: 'The machine host key does not match the pinned one; not connecting. To refresh the entry from the API: hb ssh-config --machine {machine}',
+  },
+  SSH_BAD_WS_URL: {
+    exit: ExitCode.GENERAL,
+    tr: 'Sunucu geçersiz bir SSH bağlantı adresi döndürdü; bağlanılmadı.',
+    en: 'The server returned an invalid SSH connection address; not connecting.',
+  },
+  SSH_UNAUTHORIZED: {
+    exit: ExitCode.AUTH,
+    tr: 'SSH bağlantı izni doğrulanamadı (bilet geçersiz ya da erişim kaldırıldı).',
+    en: 'The SSH connection could not be authorized (invalid ticket or access revoked).',
+  },
+  SSH_MAX_DURATION: {
+    exit: ExitCode.NETWORK,
+    tr: 'SSH bağlantısı 3 saatlik süre sınırına ulaştı; yeniden bağlanınca yeni bağlantı açılır.',
+    en: 'The SSH connection reached its 3-hour limit; reconnecting opens a new one.',
+  },
+  SSH_MACHINE_PAUSED: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Makine duraklatıldığı ya da durdurulduğu için SSH bağlantısı kapandı.',
+    en: 'The SSH connection closed because the machine was paused or stopped.',
+  },
+  SSH_IDLE: {
+    exit: ExitCode.NETWORK,
+    tr: 'SSH bağlantısı uzun süre veri akmadığı için kapandı.',
+    en: 'The SSH connection closed after a long time without traffic.',
+  },
+  SSH_CONNECTION_LIMIT: {
+    exit: ExitCode.NETWORK,
+    tr: 'SSH bağlantı sınırına ulaşıldı (makine başına en çok 8 açık bağlantı). Birini kapatıp yeniden dene.',
+    en: 'The SSH connection limit was reached (at most 8 open connections per machine). Close one and try again.',
+  },
+  SSH_NOT_SUPPORTED: {
+    exit: ExitCode.INVALID_STATE,
+    tr: 'Makine SSH bağlantısını kabul etmedi: henüz hazır değil ya da SSH desteği olmayan eski bir imajla açılmış. Bir süre sonra yeniden dene; sürerse makineyi yeniden oluştur.',
+    en: 'The machine refused the SSH connection: it is not ready yet or was created from an older image without SSH. Try again shortly; if it persists, create the machine again.',
+  },
+  SSH_CONNECTION_LOST: {
+    exit: ExitCode.NETWORK,
+    tr: 'SSH bağlantısı koptu (kod {code}).',
+    en: 'The SSH connection dropped (code {code}).',
+  },
+  SSH_CLIENT_NOT_FOUND: {
+    exit: ExitCode.GENERAL,
+    tr: 'ssh komutu bulunamadı. OpenSSH istemcisini kur (Windows: Ayarlar → Sistem → İsteğe bağlı özellikler → OpenSSH İstemcisi).',
+    en: 'The ssh command was not found. Install the OpenSSH client (Windows: Settings → System → Optional features → OpenSSH Client).',
+  },
+  SSH_SELF_PATH_UNKNOWN: {
+    exit: ExitCode.GENERAL,
+    tr: 'CLI’ın kendi yolu belirlenemedi; ProxyCommand yazılamadı. hb’yi npm ile kurup (npm i -g hadronbox) tekrar dene.',
+    en: 'The CLI could not determine its own path, so no ProxyCommand can be written. Install hb with npm (npm i -g hadronbox) and try again.',
+  },
+  SSH_PATH_UNSUPPORTED: {
+    exit: ExitCode.GENERAL,
+    tr: 'Bu yol ssh yapılandırmasına güvenle yazılamıyor (tırnak ya da satır sonu içeriyor): {path}',
+    en: 'This path cannot be written safely into an ssh config (it contains a quote or a line break): {path}',
+  },
+  SSH_INVALID_SERVER_VALUE: {
+    exit: ExitCode.GENERAL,
+    tr: 'Sunucudan gelen değer ({field}) ssh yapılandırmasına güvenle yazılamıyor; dosyalar değiştirilmedi.',
+    en: 'A value from the server ({field}) cannot be written safely into the ssh config; no file was changed.',
+  },
+  SSH_NO_MACHINES: {
+    exit: ExitCode.NOT_FOUND,
+    tr: 'SSH ile bağlanılabilecek makine yok (çalışan ya da duraklatılmış). Önce bir makine oluştur: hb create',
+    en: 'There is no machine to connect to over SSH (running or paused). Create one first: hb create',
+  },
+  SSH_KEY_FILE_UNREADABLE: {
+    exit: ExitCode.GENERAL,
+    tr: 'Açık anahtar dosyası okunamadı: {path}',
+    en: 'The public key file could not be read: {path}',
+  },
+  SSH_KEY_FILE_PRIVATE: {
+    exit: ExitCode.USAGE,
+    tr: 'Bu bir özel anahtar; gönderilmedi. Yalnız açık anahtar (.pub dosyası) eklenir.',
+    en: 'This is a private key; it was not sent. Only a public key (the .pub file) can be added.',
+  },
+  SSH_KEY_FILE_INVALID: {
+    exit: ExitCode.USAGE,
+    tr: 'Tek satırlık bir OpenSSH açık anahtarı bekleniyordu (ör. ~/.ssh/id_ed25519.pub).',
+    en: 'Expected a single-line OpenSSH public key (e.g. ~/.ssh/id_ed25519.pub).',
+  },
+  SSH_LOCAL_KEY_INVALID: {
+    exit: ExitCode.GENERAL,
+    tr: '{path} geçerli bir açık anahtar değil. Dosyayı (ve aynı adlı özel anahtarı) silip hb ssh-config komutunu yeniden çalıştır.',
+    en: '{path} is not a valid public key. Delete it (and the private key of the same name) and run hb ssh-config again.',
+  },
   SERVER_ERROR: {
     exit: ExitCode.GENERAL,
     tr: 'Sunucu hatası (HTTP {status}). Sorun sürerse destekle iletişime geç.',
@@ -588,6 +694,7 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Terminal ve önizleme portları bu ortamda şu an kullanılamıyor. Daha sonra tekrar dene.',
     en: 'Terminals and preview ports are not available on this deployment right now. Try again later.',
   },
+  // EDGE_UNAVAILABLE with details.feature = "ssh": EDGE_UNAVAILABLE_SSH below.
   PREVIEW_BLOCKED: {
     tr: 'Bu önizleme portu platform tarafından engellendi; erişim anahtarı verilemiyor.',
     en: 'This preview port is blocked by the platform; no access token can be issued.',
@@ -731,11 +838,63 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Aynı anda en fazla 5 bitmemiş çalıştırman olabilir. Biri bitince tekrar dene (hb runs ls) ya da birini iptal et (hb runs cancel <id>).',
     en: 'You can have at most 5 unfinished runs at a time. Try again when one ends (hb runs ls) or cancel one (hb runs cancel <id>).',
   },
+  // Ö8 desktop automation (GET/POST /v1/sandboxes/:id/desktop/*; SDK / MCP callers, no hb command yet).
+  DESKTOP_AUTOMATION_DISABLED: {
+    tr: 'Masaüstü otomasyonu bu ortamda henüz açık değil.',
+    en: 'Desktop automation is not enabled in this environment yet.',
+  },
+  DESKTOP_NOT_AVAILABLE: {
+    tr: 'Masaüstü şu an kullanılamıyor: makine masaüstü şablonundan açılmamış, çalışmıyor ya da masaüstü henüz hazır değil. Makineyi başlat (hb start <ad>) ve birkaç saniye sonra tekrar dene.',
+    en: 'The desktop is not available: the machine is not a desktop machine, is not running, or the desktop is not ready yet. Start it (hb start <name>) and try again in a few seconds.',
+  },
+  DESKTOP_AUTOMATION_UNSUPPORTED: {
+    tr: 'Bu makine otomasyon araçları olmayan eski bir masaüstü imajından açılmış. Masaüstü otomasyonu için makineyi yeniden oluştur.',
+    en: 'This machine was created from an older desktop image without automation tools. Recreate the machine to use desktop automation.',
+  },
+  // SSH keys and tickets (hb ssh-keys, hb ssh-config, hb ssh-proxy).
+  SSH_KEY_INVALID: {
+    tr: 'Bu açık anahtar kabul edilmedi. Tek satırlık bir OpenSSH açık anahtarı ver (ör. ~/.ssh/id_ed25519.pub); RSA anahtarı en az 3072 bit olmalı.',
+    en: 'This public key was not accepted. Give a single-line OpenSSH public key (e.g. ~/.ssh/id_ed25519.pub); RSA keys need at least 3072 bits.',
+  },
+  SSH_KEY_DUPLICATE: {
+    tr: 'Bu SSH anahtarını zaten eklemişsin.',
+    en: 'You have already added this SSH key.',
+  },
+  SSH_KEY_IN_USE: {
+    tr: 'Bu SSH anahtarı bu organizasyonda başka bir üyeye kayıtlı. Kendine ait ayrı bir anahtar kullan.',
+    en: 'This SSH key is already registered to another member of this organization. Use a key of your own.',
+  },
+  SSH_KEY_LIMIT: {
+    tr: 'En fazla 10 SSH anahtarı ekleyebilirsin. Kullanmadığın bir anahtarı silip yeniden dene.',
+    en: 'You can add at most 10 SSH keys. Delete a key you no longer use and try again.',
+  },
+  SSH_KEY_NOT_FOUND: {
+    tr: 'Bu SSH anahtarı bulunamadı.',
+    en: 'This SSH key was not found.',
+  },
+  SSH_NO_KEYS: {
+    tr: 'SSH ile bağlanmak için önce bir SSH anahtarı ekle (hb ssh-config).',
+    en: 'Add an SSH key before connecting over SSH (hb ssh-config).',
+  },
+  SSH_NOT_READY: {
+    tr: 'Makine SSH bağlantısına henüz hazır değil. Birkaç saniye sonra yeniden dene.',
+    en: 'The machine is not ready for SSH yet. Try again in a few seconds.',
+  },
+  MACHINE_PAUSED_IDLE: {
+    tr: 'Makine boşta kaldığı için az önce duraklatıldı; editörün yeniden bağlanması onu uyandırmaz. Editör penceresini yeniden yükle ya da hb ssh ile bağlan.',
+    en: 'The machine was paused for inactivity a moment ago; an editor reconnect does not wake it. Reload the editor window or connect with hb ssh.',
+  },
   // Command scan (hb exec). Fallback when the API's details are missing; COMMAND_BLOCKED_* below use them.
   COMMAND_BLOCKED: {
     tr: 'Güvenlik taraması komutu çalıştırmadı; komut başlamadı. Komutun bir parçası engelli bir ağ adresi ya da yol gibi göründü.',
     en: 'The security scan blocked the command; it did not start. A part of it looks like a blocked network address or path.',
   },
+};
+
+/** 503 EDGE_UNAVAILABLE with `details.feature = "ssh"`: SSH access is switched off on this deployment. One line. */
+export const EDGE_UNAVAILABLE_SSH: Localized = {
+  tr: 'SSH erişimi şu an kapalı; daha sonra tekrar dene. Terminal için: hb sh <ad>',
+  en: 'SSH access is switched off right now; try again later. For a terminal use: hb sh <name>',
 };
 
 /**

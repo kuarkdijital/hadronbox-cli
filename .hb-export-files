@@ -25,6 +25,7 @@ src/api/resolve-machine.ts
 src/api/schedules.ts
 src/api/services.ts
 src/api/snapshots.ts
+src/api/ssh.ts
 src/api/terminal.ts
 src/api/tools.ts
 src/api/workspace.ts
@@ -48,6 +49,9 @@ src/commands/schedules.ts
 src/commands/services.ts
 src/commands/sh.ts
 src/commands/snapshots.ts
+src/commands/ssh-config.ts
+src/commands/ssh-keys.ts
+src/commands/ssh.ts
 src/commands/tools.ts
 src/commands/types.ts
 src/commands/version.ts
@@ -75,6 +79,11 @@ src/preflight.ts
 src/process-handlers.ts
 src/prompt.ts
 src/redact.ts
+src/ssh/config-file.ts
+src/ssh/openssh-key.ts
+src/ssh/protocol.ts
+src/ssh/proxy.ts
+src/ssh/system.ts
 src/terminal/io.ts
 src/terminal/protocol.ts
 src/terminal/session.ts
@@ -104,6 +113,7 @@ test/schedules.test.ts
 test/services.test.ts
 test/sh.test.ts
 test/snapshots.test.ts
+test/ssh.test.ts
 test/tools.test.ts
 test/units.test.ts
 tsconfig.json

@@ -26,6 +26,7 @@ import { ApiClient, type FetchLike } from './http/client';
 import { DEFAULT_LANG, isLang, type Lang, type Localized } from './i18n';
 import { Output, shouldUseColor, type Writer } from './output';
 import type { Prompter } from './prompt';
+import { defaultSshSystem, type SshSystem } from './ssh/system';
 import { globalSocketFactory, type SocketFactory, type TerminalIO } from './terminal/io';
 
 export interface MainIO {
@@ -47,6 +48,8 @@ export interface MainIO {
   readonly terminal?: TerminalIO;
   /** `hb sh`: WebSocket factory; default the runtime's global WebSocket (null when missing). */
   readonly createSocket?: SocketFactory | null;
+  /** ssh commands (bin: process stdio, system ssh, own path); default: no stdio, no own path. */
+  readonly ssh?: SshSystem;
 }
 
 const noPrompter: Prompter = {
@@ -313,6 +316,9 @@ export class Cli {
         terminal: io.terminal,
         createSocket: io.createSocket === undefined ? globalSocketFactory() : io.createSocket,
         nodeVersion: process.version,
+        platform: io.platform,
+        homedir: io.homedir,
+        ssh: io.ssh ?? defaultSshSystem('hb'),
       };
       this.passthrough = command.passthroughExit === true;
       const code = await command.run(ctx);

@@ -53,8 +53,13 @@ function terminalSize(ctx: CommandContext): TerminalSize {
 }
 
 /** Polls GET /sandboxes/:id every second (≤ 20 s) until the machine runs; read errors count as "not yet". */
-async function waitUntilRunning(api: ApiClient, sandboxId: string, signal: AbortSignal): Promise<boolean> {
-  const deadline = Date.now() + WAKE_WAIT_MS;
+export async function waitUntilRunning(
+  api: ApiClient,
+  sandboxId: string,
+  signal: AbortSignal,
+  waitMs: number = WAKE_WAIT_MS,
+): Promise<boolean> {
+  const deadline = Date.now() + waitMs;
   while (!signal.aborted && Date.now() < deadline) {
     try {
       const machine = await api.get(apiPath`/sandboxes/${sandboxId}`, parseMachine, { signal });

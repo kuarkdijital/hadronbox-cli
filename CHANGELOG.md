@@ -2,6 +2,15 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [0.7.0] - 2026-12-09
+
+- **`hb ssh-config [--machine <ad>] [--write] [--yes]`:** VS Code Remote-SSH, Cursor ve JetBrains Gateway için SSH kurulumu. Anahtar yoksa `~/.hb/ssh/id_ed25519` üretir (`ssh-keygen` gerekmez, Windows'ta da çalışır) ve hesaba kaydeder. Makinelerin host anahtarlarını `~/.hb/ssh/known_hosts` dosyasına sabitler ve her makine için `Host hb-<ad>` bloğu yazar (`StrictHostKeyChecking yes`, `IdentitiesOnly yes`, `ForwardAgent no`). `--write` onayla `~/.ssh/config` başına tek `Include ~/.hb/ssh/config` satırı ekler. `--machine` yalnız o makinenin kaydını yeniler, diğerleri kalır.
+- **`hb ssh <ad> [-- <komut>]`:** Duraklatılmış makineyi devam ettirir ve sistem `ssh`'ı ile bağlanır. Çıkış kodu ssh'ınkidir; CLI hataları 125.
+- **`hb ssh-proxy <ad|id>`:** ssh `ProxyCommand`'i (`hb ssh-config` yazar; elle çağrılmaz). Host anahtarı uyuşmazsa bağlanmaz; makine hazırlanırken 60 sn'ye kadar bekler; bağlantı 3 saat sonra kapanır, yeniden bağlanmayı ssh ya da editör yapar.
+- **`hb ssh-keys ls | add <dosya|-> [--name] | rm <kimlik|ad|parmak izi> [--yes]`:** Hesaptaki SSH açık anahtarları. Özel anahtar gönderilmez.
+- **Hata kodları:** `SSH_*` (ör. `SSH_HOST_KEY_MISMATCH`, `SSH_NOT_SUPPORTED`, `SSH_NO_MACHINES`, `SSH_KEY_FILE_*`), `AMBIGUOUS_SSH_KEY`; SSH kapalıyken "SSH erişimi şu an kapalı" mesajı. Masaüstü otomasyonu için `DESKTOP_AUTOMATION_DISABLED`, `DESKTOP_NOT_AVAILABLE`, `DESKTOP_AUTOMATION_UNSUPPORTED` mesajları eklendi.
+- **Bilinen sınırlar:** SSH güncel API'yi ve yeni imajla açılmış bir makine ister (eski makinede `SSH_NOT_SUPPORTED`: makineyi yeniden oluştur). Node.js 22+ ve OpenSSH istemcisi gerekir.
+
 ## [0.6.0] - 2026-12-06
 
 - **`hb schedules add-agent <ad> --cron <cron> --repo <adres> --task <metin|@dosya> --agent <ajan>`:** Zamanlanmış ajan işi. Her çalışmada yeni bir makinede ajan çalıştırması açılır, iş bitince makine silinir; kredi ve harcama sınırı her seferinde denetlenir. `--branch`, `--secret <AD>` (tekrarlanabilir), `--size`, `--timeout <dk>` seçenekleri var. En kısa aralık 1 saat; organizasyon başına sınır komut işleriyle ortak 5. Ajan işi adıyla anılır (`hb schedules run|rm|enable|disable|runs <ad>`).
