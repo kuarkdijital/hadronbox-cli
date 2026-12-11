@@ -1,0 +1,51 @@
+# Kuark standart CI pipeline'ı — Woodpecker CI v3 (https://ci.kuark.tr) tetikler, kontroller hadronbox makinesinde koşar
+# (https://hadronbox.tr/docs/ci). Repo köküne `.woodpecker.yml` olarak kopyalayın; yanına:
+#   ci/hadronbox-run.sh     ← templates/hadronbox/hadronbox-run.sh (değiştirmeyin)
+#   ci/hadronbox-remote.sh  ← templates/hadronbox/hadronbox-remote.sh (projeye göre ayarlayın; tek uygulama ve monorepo)
+#
+# Kurallar:
+# - CI yalnız kontrol yapar: lint, typecheck, test. Deploy adımı EKLEMEYİN; deploy'u Hadron'un GitHub entegrasyonu yapar.
+# - Tek secret: `hadronbox_api_key` (hadronbox.tr/panel/ci → CI anahtarı; kapsam: machines:create/read/exec/delete,
+#   account:read; en çok 90 gün geçerli). ci.kuark.tr → repo → Secrets; olaylar: push, pull_request, manual.
+#   Değeri dosyaya, commit'e, PR'a yazmayın. Makineye repo token'ı gerekmez: kaynak tar arşiviyle gönderilir.
+# - Uzak komut zaman aşımı (HB_TIMEOUT) Woodpecker repo timeout'undan kısa kalmalı ki temizlik adımı çalışsın.
+
+# hadronbox-cli'ye özgü: bu reponun paket adı da `hadronbox`. ci/hadronbox-run.sh CLI'ı `npx hadronbox@<sürüm>` ile
+# çağırır; npx repo kökünde bunu yerel paket sanıp derlenmemiş `hadronbox` bin'ini arar (`hadronbox: not found`, 127).
+# Yayımlanmış CLI önce global kurulur; npx onu PATH'te bulur. Sürüm ci/hadronbox-run.sh'taki HB_CLI_VERSION ile aynı.
+
+when:
+  - event: pull_request
+  - event: push
+    branch: [main, develop]
+  - event: manual
+
+variables:
+  - &runner_image "node:22-bookworm"
+  - &hb_key
+    HADRONBOX_API_KEY:
+      from_secret: hadronbox_api_key
+
+steps:
+  - name: hadronbox
+    image: *runner_image
+    environment:
+      <<: *hb_key
+      HB_SIZE: medium
+      HB_TIMEOUT: "1500"
+      # Paketleri kurulu bir snapshot'tan başlamak için (bkz. kuark-devops references/hadronbox-ci.md §Snapshot):
+      # HB_SNAPSHOT: kuark-ci-node20
+    commands:
+      - npm i -g --loglevel=error --no-audit --no-fund hadronbox@0.7.0
+      - bash ci/hadronbox-run.sh ci/hadronbox-remote.sh
+
+  # Adım zaman aşımıyla öldürülse bile makine silinsin
+  - name: hadronbox-temizlik
+    image: *runner_image
+    environment:
+      <<: *hb_key
+    commands:
+      - npm i -g --loglevel=error --no-audit --no-fund hadronbox@0.7.0
+      - bash ci/hadronbox-run.sh --temizle
+    when:
+      - status: [success, failure]
