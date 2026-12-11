@@ -1,6 +1,6 @@
 // Checks what `npm publish` would upload: exactly the files below, the bin entry executable and starting with a
 // shebang, and nothing else (no src, test, maps, .env, lockfile). Run after `npm run build`.
-// Used by .github/workflows/ci.yml and .github/workflows/npm-publish.yml.
+// Used by ci/hadronbox-remote.sh (Woodpecker CI) and .github/workflows/npm-publish.yml.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
