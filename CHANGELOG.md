@@ -2,6 +2,13 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [0.8.0] - 2026-12-17
+
+- **`hb connect claude`:** Claude Code girişini hesabına bir kez bağlar. Komut claude.ai onay adresini yazar; orada yetkilendirdikten sonra gösterilen kodu yapıştırırsın (kod ekrana basılmaz). Etkileşimsiz kullanımda adres yazılır, kod sonra `--code-stdin` ile verilir. Bağlantıdan sonra Claude Code, tek üyeli kuruluşlarda kendi özel makinelerinde girişsiz açılır; ajan çalıştırmaları ve API anahtarıyla açılan makineler girişi almaz.
+- **`hb connections [--json]`:** Bağlantılarını listeler (durum, hesap e-postası, son yenileme). Token hiçbir zaman gösterilmez.
+- **`hb disconnect claude [--yes]`:** Bağlantıyı keser; çalışan makinelerdeki giriş dosyası kaldırılır.
+- **Hata mesajları:** Claude bağlantısı (`CLAUDE_*`, ör. süresi dolmuş ya da hatalı kod, yeniden bağlanma gerekiyor) ve uygulama şablonları (`APP_*`) için Türkçe/İngilizce mesajlar eklendi.
+
 ## [0.7.0] - 2026-12-09
 
 - **`hb ssh-config [--machine <ad>] [--write] [--yes]`:** VS Code Remote-SSH, Cursor ve JetBrains Gateway için SSH kurulumu. Anahtar yoksa `~/.hb/ssh/id_ed25519` üretir (`ssh-keygen` gerekmez, Windows'ta da çalışır) ve hesaba kaydeder. Makinelerin host anahtarlarını `~/.hb/ssh/known_hosts` dosyasına sabitler ve her makine için `Host hb-<ad>` bloğu yazar (`StrictHostKeyChecking yes`, `IdentitiesOnly yes`, `ForwardAgent no`). `--write` onayla `~/.ssh/config` başına tek `Include ~/.hb/ssh/config` satırı ekler. `--machine` yalnız o makinenin kaydını yeniler, diğerleri kalır.

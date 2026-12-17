@@ -1,5 +1,6 @@
 import { AUTH_COMMANDS } from './auth';
 import { configCommand } from './config';
+import { connectCommand, connectionsCommand, disconnectCommand } from './connections';
 import { cpCommand } from './cp';
 import { diskCommand } from './disk';
 import { creditsCommand } from './credits';
@@ -22,7 +23,7 @@ import { versionCommand } from './version';
 /**
  * Command registry. Order is the order shown in `hb --help`. Machine subcommands are also reachable at the top level
  * (`hb ls`, `hb rm web`; hidden shortcuts). Also exec, sh, ssh (ssh, ssh-config, ssh-keys, ssh-proxy), cp, run / runs
- * (agent runs), ports, snapshots and tools.
+ * (agent runs), ports, snapshots, tools and connections (connect / connections / disconnect).
  */
 export const COMMANDS: readonly CommandSpec[] = [
   ...AUTH_COMMANDS,
@@ -43,6 +44,9 @@ export const COMMANDS: readonly CommandSpec[] = [
   toolsCommand,
   servicesCommand,
   schedulesCommand,
+  connectCommand,
+  connectionsCommand,
+  disconnectCommand,
   configCommand,
   helpCommand,
   versionCommand,

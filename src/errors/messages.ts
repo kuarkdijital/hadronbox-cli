@@ -75,6 +75,12 @@ export const CLI_ERRORS = {
     tr: 'Bu işlem onay gerektiriyor; etkileşimsiz çalışırken --yes ekle.',
     en: 'This action needs confirmation; add --yes when running non-interactively.',
   },
+  // hb connect claude: the pasted value is not `<code>#<state>` (checked before it is sent).
+  CLAUDE_CODE_MALFORMED: {
+    exit: ExitCode.USAGE,
+    tr: 'Kod beklenen biçimde değil. claude.ai’nin gösterdiği kodun tamamını, # işareti dahil yapıştır.',
+    en: 'The code is not in the expected form. Paste the whole code claude.ai shows, including the # sign.',
+  },
   CONFLICTING_OPTIONS: {
     exit: ExitCode.USAGE,
     tr: '{first} ve {second} birlikte kullanılamaz.',
@@ -678,6 +684,10 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
     tr: 'Bu makinenin bu portu zaten açık. Mevcut önizleme adresini kullan: hb ports ls <makine>',
     en: 'This port of the machine is already exposed. Use its existing preview URL: hb ports ls <machine>',
   },
+  PORT_ACCESS_LOCKED: {
+    tr: 'Bu port makinedeki uygulamaya ait ya da kilitli: kaldırılamaz; kilitli port herkese açık yapılamaz. Adresi: hb ports ls <makine>',
+    en: 'This port belongs to the app on the machine or is locked: it cannot be removed, and a locked port stays private. Its URL: hb ports ls <machine>',
+  },
   PORT_RESERVED: {
     tr: 'Bu port platform tarafından ayrılmış (52, 5900-5999, 6080, 8052). Başka bir port seç.',
     en: 'This port is reserved by the platform (52, 5900-5999, 6080, 8052). Choose another port.',
@@ -883,6 +893,60 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   MACHINE_PAUSED_IDLE: {
     tr: 'Makine boşta kaldığı için az önce duraklatıldı; editörün yeniden bağlanması onu uyandırmaz. Editör penceresini yeniden yükle ya da hb ssh ile bağlan.',
     en: 'The machine was paused for inactivity a moment ago; an editor reconnect does not wake it. Reload the editor window or connect with hb ssh.',
+  },
+  // Claude Code sign-in (`hb connect claude`, `hb disconnect claude`).
+  CLAUDE_CONNECTION_NOT_FOUND: {
+    tr: 'Bağlı bir Claude Code girişin yok.',
+    en: 'You have no connected Claude Code sign-in.',
+  },
+  CLAUDE_OAUTH_STATE_INVALID: {
+    tr: 'Bu kod bekleyen bir Claude girişine ait değil ya da süresi doldu. hb connect claude ile yeniden başlat.',
+    en: 'This code does not belong to a pending Claude sign-in, or it expired. Start again with hb connect claude.',
+  },
+  CLAUDE_OAUTH_CODE_INVALID: {
+    tr: 'Anthropic bu kodu kabul etmedi. hb connect claude ile yeniden başlat ve yeni kodu yapıştır.',
+    en: 'Anthropic did not accept this code. Start again with hb connect claude and paste the new code.',
+  },
+  CLAUDE_OAUTH_UNAVAILABLE: {
+    tr: 'Claude girişi şu anda tamamlanamadı. Biraz sonra yeniden dene.',
+    en: 'The Claude sign-in could not be completed right now. Try again shortly.',
+  },
+  // App templates (ADR-uygulama-sablonlari): `hb create --app`, the app status / logs / credentials.
+  APP_TEMPLATE_NOT_FOUND: {
+    tr: 'Bu uygulama şu an sunulmuyor. Uygulama listesine bak ve başka birini seç.',
+    en: 'This app is not offered right now. Check the app list and choose another one.',
+  },
+  APP_BASE_MISMATCH: {
+    tr: 'Seçilen şablon bu uygulamaya uymuyor. Şablonu belirtme; uygulama kendi şablonunu seçer.',
+    en: 'The chosen template does not fit this app. Leave the template out; the app chooses its own.',
+  },
+  APP_SIZE_TOO_SMALL: {
+    tr: 'Bu uygulama daha büyük bir makine istiyor. Daha büyük bir boyut seç.',
+    en: 'This app needs a larger machine. Choose a larger size.',
+  },
+  APP_DISK_BUDGET: {
+    tr: 'Bu uygulama makinenin diskine sığmıyor.',
+    en: 'This app does not fit the machine disk.',
+  },
+  APP_NOT_FOUND: {
+    tr: 'Bu makinede böyle bir uygulama yok.',
+    en: 'This machine has no such app.',
+  },
+  APP_NOT_RETRYABLE: {
+    tr: 'Uygulama kurulumu yeniden denenemez: kurulum başarısız değil ya da deneme hakkı bitti.',
+    en: 'The app install cannot be retried: it has not failed, or its attempts are used up.',
+  },
+  APPS_UNSUPPORTED: {
+    tr: 'Makine şu an uygulama isteklerini yanıtlayamıyor. Birkaç dakika sonra tekrar dene.',
+    en: 'The machine cannot answer app requests right now. Try again in a few minutes.',
+  },
+  APP_CREDENTIALS_FORBIDDEN: {
+    tr: 'Uygulamanın giriş bilgisini yalnız makinenin sahibi görebilir.',
+    en: 'Only the owner of the machine can see the login details of the app.',
+  },
+  APP_CREDENTIALS_NOT_FOUND: {
+    tr: 'Bu uygulamanın gösterilecek bir giriş bilgisi yok ya da kurulum onu henüz yazmadı.',
+    en: 'This app has no login details to show, or the install has not written them yet.',
   },
   // Command scan (hb exec). Fallback when the API's details are missing; COMMAND_BLOCKED_* below use them.
   COMMAND_BLOCKED: {

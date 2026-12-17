@@ -58,6 +58,7 @@ const PLACEHOLDER_EN: Readonly<Record<string, string>> = {
   metin: 'text',
   'ön ek': 'prefix',
   'parmak izi': 'fingerprint',
+  sağlayıcı: 'provider',
   seçenekler: 'options',
   servis: 'service',
   sn: 'seconds',
