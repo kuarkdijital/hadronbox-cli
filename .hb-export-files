@@ -1,5 +1,4 @@
 .github/CODEOWNERS
-.github/workflows/ci.yml
 .github/workflows/npm-publish.yml
 .gitignore
 .hb-export-files
@@ -14,6 +13,7 @@ scripts/check-pack.mjs
 src/api/agent-run-groups.ts
 src/api/agent-runs.ts
 src/api/budgets.ts
+src/api/connections.ts
 src/api/credits.ts
 src/api/exec.ts
 src/api/fields.ts
@@ -33,6 +33,7 @@ src/args/parse.ts
 src/bin.ts
 src/commands/auth.ts
 src/commands/config.ts
+src/commands/connections.ts
 src/commands/cp.ts
 src/commands/credits.ts
 src/commands/disk.ts
@@ -93,6 +94,7 @@ test/args.test.ts
 test/commands.test.ts
 test/config-command.test.ts
 test/config.test.ts
+test/connections.test.ts
 test/cp.test.ts
 test/credentials.test.ts
 test/credits.test.ts

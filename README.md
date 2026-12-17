@@ -265,6 +265,26 @@ hb ports expose web 4096                                  # servise dışarıdan
 - Makine başına servis sayısı paketine bağlıdır (`PLAN_LIMIT_SERVICES`, çıkış 5). Eski imajlı makinelerde
   `SERVICES_UNSUPPORTED` (6) döner; makineyi yeniden oluştur.
 
+## Claude Code girişi (`hb connect claude`)
+
+Claude Code'a bir kez giriş yap; özel makinelerinde `claude` giriş istemeden açılır. Panelde de aynı bağlantı var:
+https://hadronbox.tr/panel/entegrasyonlar
+
+```sh
+hb connect claude            # adresi yazar, claude.ai'de onayla, gösterilen kodu (# dahil) yapıştır
+hb connections [--json]      # bağlantıların: durum, hesap e-postası, son yenileme
+hb disconnect claude [--yes] # bağlantıyı keser
+```
+
+- Kod 10 dakika geçerlidir ve ekrana yazılmaz. Etkileşimsiz çalışırken `hb connect claude` yalnız adresi yazar
+  (`--json`: `{ authorizeUrl, expiresAt }`); kodu sonra `hb connect claude --code-stdin < kod.txt` ile ver.
+- Yalnız senin özel makinelerin alır. Kuruluşta başka üye ya da bekleyen davet varsa hiçbir makine almaz (üyeler
+  birbirinin makinesinde komut çalıştırabildiği için); ajan çalıştırmaları ve API anahtarıyla açılan makineler de almaz.
+- Bu kuruluşta `machines:exec` yetkili bir API anahtarı makinedeki token'ı okuyabilir.
+- Makinede `/logout` yaparsan o makine çıkar; yeniden açmak için `~/.claude/.hadronbox-optout` dosyasını sil.
+- Bağlantıyı kesince dosya çalışan makinelerden kaldırılır; makineye verilmiş token en çok ~8 saat geçerli kalır.
+- Anahtar kapsamı: `connect` / `disconnect` için `connections:write`, `connections` için `account:read`.
+
 ## Ayarlar (`hb config`)
 
 ```bash
