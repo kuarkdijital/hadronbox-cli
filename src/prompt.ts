@@ -7,6 +7,8 @@ export interface Prompter {
   confirm(question: string, lang: Lang): Promise<boolean>;
   /** Reads a line without echoing it (API key). Ctrl+C → INTERRUPTED. */
   secret(question: string): Promise<string>;
+  /** Reads a visible line (typed-name confirmation, `hb disk rm`). Ctrl+C → INTERRUPTED. */
+  text(question: string): Promise<string>;
 }
 
 export interface TtyInput {
@@ -97,6 +99,10 @@ export function ttyPrompter(input: TtyInput, output: TtyOutput): Prompter {
     async secret(question) {
       output.write(`${question} `);
       return readLine(input, output, false);
+    },
+    async text(question) {
+      output.write(`${question} `);
+      return readLine(input, output, true);
     },
   };
 }

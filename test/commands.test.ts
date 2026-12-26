@@ -51,6 +51,10 @@ function prompter(answers: { secret?: string; confirm?: boolean }): Prompter & {
       asked.push(question);
       return answers.secret ?? '';
     },
+    async text(question) {
+      asked.push(question);
+      return '';
+    },
   };
 }
 
@@ -648,10 +652,10 @@ describe('hb machines', () => {
       fakeMachine({ name: 'api', workspaceSizeMib: 51200 }),
     );
     const grow = keep(await withKey(['machines', 'status', 'web']));
-    expect(grow.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk 50 GiB \(sonraki başlatmada 60 GiB\)$/m);
+    expect(grow.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk ana-disk 50 GiB \(sonraki başlatmada 60 GiB\)$/m);
     expect(grow.stdout).not.toContain('20 GiB');
     const plain = keep(await withKey(['machines', 'status', 'api']));
-    expect(plain.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk 50 GiB$/m);
+    expect(plain.stdout).toMatch(/^Kaynaklar:\s+medium · 2 vCPU · 4 GiB RAM · kalıcı disk ana-disk 50 GiB$/m);
     const json = JSON.parse(keep(await withKey(['status', 'web', '--json'])).stdout) as Record<string, unknown>;
     expect(json).toMatchObject({ workspace: 'persistent', workspaceSizeMib: 51200, workspaceRequestedSizeMib: 61440 });
   });

@@ -58,11 +58,13 @@ const PLACEHOLDER_EN: Readonly<Record<string, string>> = {
   metin: 'text',
   'ön ek': 'prefix',
   'parmak izi': 'fingerprint',
+  sağlayıcı: 'provider',
   seçenekler: 'options',
   servis: 'service',
   sn: 'seconds',
   değer: 'value',
   yüzde: 'percent',
+  'yeni-ad': 'new-name',
 };
 
 /** A usage line or option value name in the given language (Turkish stays as written). */
