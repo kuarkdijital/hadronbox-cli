@@ -1,3 +1,4 @@
+import { stripControlChars } from '../redact';
 import { toJsonObject, type JsonObject } from '../json';
 import { bool, num, obj, optNum, optStr, str } from './fields';
 
@@ -23,6 +24,8 @@ export interface Machine {
   readonly workspaceSizeMib: number | null;
   /** Pending grow of that volume (MiB), applied at its next cold boot; null when none. */
   readonly workspaceRequestedSizeMib: number | null;
+  /** ADR-diskler §3: the named disk the machine boots with; null = temporary disk or an older API. */
+  readonly disk: MachineDisk | null;
   readonly autoPause: boolean;
   readonly idleTimeoutMinutes: number | null;
   readonly createdAt: string;
@@ -33,6 +36,24 @@ export interface Machine {
   /** Only on GET /sandboxes/:id: env var names (never values). */
   readonly envKeys: readonly string[] | null;
   readonly raw: JsonObject;
+}
+
+export interface MachineDisk {
+  readonly id: string;
+  readonly name: string;
+  readonly sizeMib: number;
+  readonly requestedSizeMib: number | null;
+}
+
+function parseMachineDisk(value: unknown): MachineDisk | null {
+  if (value === undefined || value === null) return null;
+  const disk = obj(value, 'disk');
+  return {
+    id: str(disk, 'id'),
+    name: stripControlChars(str(disk, 'name')),
+    sizeMib: num(disk, 'sizeMib'),
+    requestedSizeMib: optNum(disk, 'requestedSizeMib'),
+  };
 }
 
 function parseEnvKeys(value: unknown): readonly string[] | null {
@@ -62,6 +83,7 @@ export function parseMachine(value: unknown): Machine {
     workspace: record.workspace === 'persistent' ? 'persistent' : 'ephemeral',
     workspaceSizeMib: optNum(record, 'workspaceSizeMib'),
     workspaceRequestedSizeMib: optNum(record, 'workspaceRequestedSizeMib'),
+    disk: parseMachineDisk(record.disk),
     autoPause: bool(record, 'autoPause', true),
     idleTimeoutMinutes: optNum(record, 'idleTimeoutMinutes'),
     createdAt: str(record, 'createdAt'),

@@ -64,6 +64,7 @@ const PLACEHOLDER_EN: Readonly<Record<string, string>> = {
   sn: 'seconds',
   değer: 'value',
   yüzde: 'percent',
+  'yeni-ad': 'new-name',
 };
 
 /** A usage line or option value name in the given language (Turkish stays as written). */

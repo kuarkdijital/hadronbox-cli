@@ -50,6 +50,7 @@ const STATUS_REASON_LABELS: Readonly<Record<string, { tr: string; en: string }>>
   host_maintenance: { tr: 'sunucu bakımda', en: 'host in maintenance' },
   host_disk_full: { tr: 'sunucu diski dolu', en: 'host disk full' },
   volume_unavailable: { tr: 'kalıcı disk kullanılamıyor', en: 'workspace volume unavailable' },
+  disk_in_use: { tr: 'seçilen disk başka bir makineye bağlı', en: 'the chosen disk is attached to another machine' },
   image_unavailable: { tr: 'imaj kullanılamıyor', en: 'image unavailable' },
   provision_failed: { tr: 'başlatılamadı', en: 'failed to start' },
   snapshot_unavailable: {

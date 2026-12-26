@@ -27,6 +27,46 @@ export interface FakeMachine {
   /** Attached persistent /workspace volume (MiB); absent / null = ephemeral. */
   workspaceSizeMib?: number | null;
   workspaceRequestedSizeMib?: number | null;
+  /** Named disk on the machine (ADR-diskler §3); default `ana-disk` when workspaceSizeMib is set. */
+  diskId?: string;
+  diskName?: string;
+}
+
+/** `/v1/disks` row (ADR-diskler §12); checked against the server's DiskView in a private contract check. */
+export interface FakeDisk {
+  id: string;
+  name: string;
+  sizeGib: number;
+  sizeMib: number;
+  pendingSizeGib: number | null;
+  state: 'idle' | 'attached' | 'moving' | 'lost';
+  attachedMachine: { id: string; name: string } | null;
+  owner: { id: string; name: string } | null;
+  ownerLeft: boolean;
+  createdAt: string;
+  lastBackupAt: string | null;
+  monthlyEstimateKurus: number;
+}
+
+let diskCounter = 0;
+export function fakeDisk(overrides: Partial<FakeDisk> = {}): FakeDisk {
+  diskCounter += 1;
+  const sizeGib = overrides.sizeGib ?? 20;
+  return {
+    id: `vol_00000000-0000-4000-8000-${String(diskCounter).padStart(12, '0')}`,
+    name: 'ana-disk',
+    sizeGib,
+    sizeMib: sizeGib * 1024,
+    pendingSizeGib: null,
+    state: 'idle',
+    attachedMachine: null,
+    owner: { id: 'usr_1', name: 'Sen' },
+    ownerLeft: false,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    lastBackupAt: null,
+    monthlyEstimateKurus: 0,
+    ...overrides,
+  };
 }
 
 export interface FakeSnapshot {
@@ -112,6 +152,14 @@ export interface FakeApiOptions {
   runsDisabled?: boolean;
   /** How many machines still fit (fan-out and agent comparisons); default: the machine quota minus machines. */
   capacityLeft?: number;
+  /** GET /me `features.disks` (DISKS_ENABLED=on); also makes a machine create without a disk answer EPHEMERAL_WORKSPACE. */
+  disksFeature?: boolean;
+  /** Every /disks route and a machine create with a disk answer 404 / 400 DISKS_DISABLED (DISKS_ENABLED=off). */
+  disksDisabled?: boolean;
+  /** Every /disks route answers 403 INSUFFICIENT_SCOPE (a key without disks:read / disks:write). */
+  disksScopeMissing?: boolean;
+  /** Plan limit of live disks (POST /disks, newDisk → 402 PLAN_LIMIT_DISKS above it); default 3. */
+  maxDisks?: number;
 }
 
 /** Agent comparison (POST/GET /agent-run-groups). */
@@ -234,6 +282,8 @@ export interface FakeMachineResponse extends FakeMachine {
   workspace: 'persistent' | 'ephemeral';
   workspaceSizeMib: number | null;
   workspaceRequestedSizeMib: number | null;
+  /** ADR-diskler §3: the machine's disk; null = temporary disk. */
+  disk: { id: string; name: string; sizeMib: number; requestedSizeMib: number | null } | null;
 }
 
 export interface FakeMachineDetailResponse extends FakeMachineResponse {
@@ -255,6 +305,15 @@ export function toResponse(m: FakeMachine): FakeMachineResponse {
     workspace: typeof m.workspaceSizeMib === 'number' ? 'persistent' : 'ephemeral',
     workspaceSizeMib: m.workspaceSizeMib ?? null,
     workspaceRequestedSizeMib: m.workspaceRequestedSizeMib ?? null,
+    disk:
+      typeof m.workspaceSizeMib === 'number'
+        ? {
+            id: m.diskId ?? `vol_00000000-0000-4000-8000-${m.name.padEnd(12, '0').slice(0, 12).replace(/[^0-9a-f]/g, '0')}`,
+            name: m.diskName ?? 'ana-disk',
+            sizeMib: m.workspaceSizeMib,
+            requestedSizeMib: m.workspaceRequestedSizeMib ?? null,
+          }
+        : null,
   };
 }
 
@@ -317,6 +376,8 @@ export const ME = {
       autoPauseOptional: false,
       maxServicesPerMachine: 1,
       maxWorkspaceVolumeMib: 20480,
+      maxDisks: 1,
+      maxDiskTotalMib: 20480,
     },
     machineSizes: [{ size: 'medium' as const, vcpu: 2, memoryGib: 4, diskGib: 20, allowed: true }],
   },
@@ -324,7 +385,7 @@ export const ME = {
   auth: { type: 'api_key' as const, apiKey: { id: 'key_1', name: 'dizüstü' } },
   // Always false for API keys (operator console visibility, sessions only).
   platformOperator: false,
-  features: { agentRuns: true },
+  features: { agentRuns: true, disks: false },
   credit: null,
   // The CLI never blocks on it (API keys keep working, with a Warning header on writes).
   consentRequired: false,
@@ -364,8 +425,11 @@ const DESKTOP_TEMPLATES = new Set(['omarchy']);
 type FakeSize = keyof typeof SIZE_PRESETS;
 const isFakeSize = (v: unknown): v is FakeSize => v === 'small' || v === 'medium' || v === 'large';
 
-function data(res: ServerResponse, status: number, value: unknown): void {
-  send(res, status, { data: value, meta: { timestamp: new Date().toISOString() } });
+function data(res: ServerResponse, status: number, value: unknown, warnings: string[] = []): void {
+  send(res, status, {
+    data: value,
+    meta: { timestamp: new Date().toISOString(), ...(warnings.length > 0 ? { warnings } : {}) },
+  });
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -399,6 +463,8 @@ export class FakeApi {
   budgets: Array<Record<string, unknown>> = [];
   budgetSpentKurus = 0;
   snapshots: FakeSnapshot[] = [];
+  /** Named disks (/disks). */
+  disks: FakeDisk[] = [];
   /** Agent comparisons. */
   groups: FakeGroup[] = [];
   /** Agent runs (POST/GET /agent-runs ...); runs created through POST advance one status per GET /agent-runs/:id. */
@@ -491,6 +557,95 @@ export class FakeApi {
     return error(res, 404, 'NOT_FOUND');
   }
 
+
+  private findDisk(ref: string | undefined): FakeDisk | undefined {
+    return this.disks.find((d) => d.id === ref || d.name === ref);
+  }
+
+  private diskLimitError(res: ServerResponse): boolean {
+    const limit = this.options.maxDisks ?? 3;
+    if (this.disks.length < limit) return false;
+    error(res, 402, 'PLAN_LIMIT_DISKS', 'server text', { limit, used: this.disks.length });
+    return true;
+  }
+
+  private handleDisks(method: string, segments: string[], url: URL, body: unknown, res: ServerResponse): void {
+    if (this.options.disksDisabled) return error(res, 404, 'DISKS_DISABLED', 'Disks are not enabled');
+    if (this.options.disksScopeMissing) return error(res, 403, 'INSUFFICIENT_SCOPE', 'Insufficient scope');
+    const input = (body ?? {}) as Record<string, unknown>;
+    const validName = (name: unknown) => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(name);
+    if (segments.length === 1 && method === 'GET') {
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? '20'), this.options.pageCap ?? 100);
+      const total = this.disks.reduce((sum, d) => sum + (d.pendingSizeGib ?? d.sizeGib), 0);
+      return send(res, 200, {
+        data: this.disks.slice((page - 1) * limit, page * limit),
+        pagination: { page, limit, total: this.disks.length, totalPages: Math.ceil(this.disks.length / limit) },
+        limits: {
+          maxDisks: this.options.maxDisks ?? 3,
+          usedDisks: this.disks.length,
+          maxTotalGib: 150,
+          usedTotalGib: total,
+          choices: [20, 50, 100],
+          scope: 'organization',
+        },
+        pricing: { includedGib: 20, includedRemainingGib: 0, pricePerGibMonthKurus: 0, extraPricePerGibMonthKurus: 250 },
+        meta: { timestamp: 'x' },
+      });
+    }
+    if (segments.length === 1 && method === 'POST') {
+      if (!validName(input['name'])) return error(res, 400, 'VALIDATION', 'name must match');
+      if (![20, 50, 100].includes(input['sizeGib'] as number)) return error(res, 400, 'VALIDATION', 'sizeGib');
+      if (this.findDisk(input['name'] as string)) {
+        return error(res, 409, 'DISK_NAME_TAKEN', 'taken', { name: input['name'] as string });
+      }
+      if (this.diskLimitError(res)) return;
+      const disk = fakeDisk({ name: input['name'] as string, sizeGib: input['sizeGib'] as number });
+      this.disks.push(disk);
+      return data(res, 201, disk);
+    }
+    const disk = this.findDisk(segments[1]);
+    if (!disk) return error(res, 404, 'DISK_NOT_FOUND', 'Disk not found');
+    if (segments.length === 2 && method === 'GET') return data(res, 200, disk);
+    if (segments.length === 2 && method === 'PATCH') {
+      if (!validName(input['name'])) return error(res, 400, 'VALIDATION', 'name must match');
+      const other = this.findDisk(input['name'] as string);
+      if (other && other !== disk) return error(res, 409, 'DISK_NAME_TAKEN', 'taken', { name: input['name'] as string });
+      disk.name = input['name'] as string;
+      return data(res, 200, disk);
+    }
+    if (segments.length === 3 && segments[2] === 'size' && method === 'PUT') {
+      const sizeGib = input['sizeGib'];
+      if (typeof sizeGib !== 'number' || ![20, 50, 100].includes(sizeGib)) return error(res, 400, 'VALIDATION', 'sizeGib');
+      if (disk.owner?.id !== 'usr_1') return error(res, 403, 'DISK_NOT_OWNER', 'not yours');
+      if (sizeGib < disk.sizeGib) return error(res, 409, 'WORKSPACE_SHRINK_REFUSED', 'no shrink');
+      // A disk that is attached (placed) grows at its next cold boot; an idle one at once.
+      if (disk.state === 'attached') disk.pendingSizeGib = sizeGib === disk.sizeGib ? null : sizeGib;
+      else {
+        disk.sizeGib = sizeGib;
+        disk.sizeMib = sizeGib * 1024;
+      }
+      return data(res, 200, disk);
+    }
+    if (segments.length === 2 && method === 'DELETE') {
+      const confirmName = input['confirmName'];
+      if (typeof confirmName !== 'string' || confirmName === '') return error(res, 400, 'VALIDATION', 'confirmName');
+      if (confirmName !== disk.name) return error(res, 400, 'DISK_CONFIRM_MISMATCH', 'mismatch');
+      if (disk.attachedMachine) {
+        return error(res, 409, 'DISK_IN_USE', 'attached', { sandboxId: disk.attachedMachine.id, name: disk.name });
+      }
+      this.disks = this.disks.filter((d) => d !== disk);
+      return data(res, 202, {
+        id: disk.id,
+        name: disk.name,
+        deletedAt: '2026-12-26T10:00:00.000Z',
+        hostCleanup: 'pending',
+        snapshotCopies: 1,
+        backupRetentionDays: 14,
+      });
+    }
+    return error(res, 404, 'NOT_FOUND');
+  }
 
   private advanceRun(run: FakeRun): void {
     if (!this.advancing.has(run.id)) return;
@@ -774,7 +929,7 @@ export class FakeApi {
     const segments = url.pathname.split('/').filter(Boolean);
     if (method === 'GET' && url.pathname === '/me') {
       if (this.options.meError) return error(res, this.options.meError.status, this.options.meError.code);
-      return data(res, 200, ME);
+      return data(res, 200, { ...ME, features: { ...ME.features, disks: this.options.disksFeature === true } });
     }
     if (method === 'GET' && url.pathname === '/credits') return data(res, 200, this.options.credit ?? CREDIT);
     if (method === 'GET' && url.pathname === '/workspace') return data(res, 200, this.workspace());
@@ -799,6 +954,7 @@ export class FakeApi {
     if (segments[0] === 'snapshots') return this.handleSnapshots(method, segments, url, body, res);
     if (segments[0] === 'agent-runs') return this.handleRuns(method, segments, url, body, res);
     if (segments[0] === 'agent-run-groups') return this.handleGroups(method, segments, body, res);
+    if (segments[0] === 'disks') return this.handleDisks(method, segments, url, body, res);
     if (segments[0] !== 'sandboxes') return error(res, 404, 'NOT_FOUND');
 
     if (segments.length === 1 && method === 'GET') {
@@ -867,6 +1023,30 @@ export class FakeApi {
         return error(res, 409, 'NAME_TAKEN');
       }
       if (this.machines.some((m) => m.name === name)) return error(res, 409, 'NAME_TAKEN');
+      // ADR-diskler §3: diskId (id or name) / newDisk; both → 400 VALIDATION disk_conflict.
+      let disk: FakeDisk | undefined;
+      if (input.diskId !== undefined || input.newDisk !== undefined) {
+        if (this.options.disksDisabled) return error(res, 400, 'DISKS_DISABLED', 'Disks are not enabled');
+        if (input.diskId !== undefined && input.newDisk !== undefined) {
+          return error(res, 400, 'VALIDATION', 'disk_conflict: use only one of diskId or newDisk');
+        }
+        if (typeof input.diskId === 'string') {
+          disk = this.findDisk(input.diskId);
+          if (!disk) return error(res, 404, 'DISK_NOT_FOUND', 'Disk not found');
+          if (disk.attachedMachine) {
+            return error(res, 409, 'DISK_IN_USE', 'in use', { sandboxId: disk.attachedMachine.id, name: disk.name });
+          }
+        } else {
+          const nd = input.newDisk as { name?: unknown; sizeGib?: unknown };
+          if (typeof nd.name !== 'string' || ![20, 50, 100].includes(nd.sizeGib as number)) {
+            return error(res, 400, 'VALIDATION', 'newDisk');
+          }
+          if (this.findDisk(nd.name)) return error(res, 409, 'DISK_NAME_TAKEN', 'taken', { name: nd.name });
+          if (this.diskLimitError(res)) return;
+          disk = fakeDisk({ name: nd.name, sizeGib: nd.sizeGib as number });
+          this.disks.push(disk);
+        }
+      }
       const machine = fakeMachine({
         name,
         status: 'creating',
@@ -875,9 +1055,15 @@ export class FakeApi {
         templateCode: typeof input.templateCode === 'string' ? input.templateCode : 'standard',
         sourceSnapshotId: typeof input.snapshotId === 'string' ? input.snapshotId : null,
         lastActiveAt: null,
+        ...(disk ? { workspaceSizeMib: disk.sizeMib, diskId: disk.id, diskName: disk.name } : {}),
       });
       this.machines.push(machine);
-      return data(res, 201, toResponse(machine));
+      if (disk) {
+        disk.state = 'attached';
+        disk.attachedMachine = { id: machine.sandboxId, name: machine.name };
+      }
+      const warnings = this.options.disksFeature && !disk ? ['EPHEMERAL_WORKSPACE'] : [];
+      return data(res, 201, toResponse(machine), warnings);
     }
     const machine = this.machines.find((m) => m.sandboxId === segments[1]);
     if (!machine) return error(res, 404, 'SANDBOX_NOT_FOUND', 'Machine not found');
@@ -933,6 +1119,10 @@ export class FakeApi {
     }
     if (method === 'POST' && action === 'destroy') {
       this.machines = this.machines.filter((m) => m !== machine);
+      for (const disk of this.disks.filter((d) => d.attachedMachine?.id === machine.sandboxId)) {
+        disk.state = 'idle';
+        disk.attachedMachine = null;
+      }
       return data(res, 201, toResponse(machine));
     }
     return error(res, 404, 'NOT_FOUND');

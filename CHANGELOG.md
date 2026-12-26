@@ -2,12 +2,17 @@
 
 Bu dosyadaki önemli değişiklikler sürüm sırasıyla yazılır. Biçim [Keep a Changelog](https://keepachangelog.com/tr-TR/1.1.0/), sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [0.8.0] - 2026-12-17
+## [0.8.0] - 2026-12-26
 
+- **Adlandırılmış diskler — `hb disk ls | show <disk> | create <ad> [--size 20|50|100] | grow <disk> <20|50|100> | rename <disk> <yeni-ad> | rm <disk> [--confirm <ad> | --yes]`:** Makine silinse de kalan diskleri yönetir. `ls` ad, boyut, durum, takılı makine, aylık tahmini ve hesabın disk sınırını gösterir (takım sahibi/yöneticisi diğer üyelerin disklerini de görür). `<disk>` ad ya da `vol_…` kimliği olabilir. `rm` takılı diski silmez; terminalde diskin adını yazdırarak onay ister, betiklerde `--confirm <ad>` ya da `--yes`. `--json` her komutta.
+- **`hb create … --disk <disk>` / `--new-disk <ad> [--disk-size 20|50|100]`:** Makineyi var olan bir diske takarak ya da yeni bir disk açarak oluşturur; disk `/workspace`'e bağlanır. Disk olmadan açılan makinede "geçici disk" uyarısı çıkar (makine silinince `/workspace` gider).
+- **`hb disk` (argümansız):** Diskler açık hesapta listeyi, değilse eski ana disk görünümünü gösterir. `disks:read` kapsamı olmayan eski API anahtarlarında da eski görünüm çalışır.
+- **`hb disk grow <boyut>`** (tek argüman) ana diski büyütmeyi sürdürür; diskler açıkken kullanımdan kaldırma notu ve yeni biçimi yazar. Eski disk uçları 26 Mart 2027'de kapanacak.
 - **`hb connect claude`:** Claude Code girişini hesabına bir kez bağlar. Komut claude.ai onay adresini yazar; orada yetkilendirdikten sonra gösterilen kodu yapıştırırsın (kod ekrana basılmaz). Etkileşimsiz kullanımda adres yazılır, kod sonra `--code-stdin` ile verilir. Bağlantıdan sonra Claude Code, tek üyeli kuruluşlarda kendi özel makinelerinde girişsiz açılır; ajan çalıştırmaları ve API anahtarıyla açılan makineler girişi almaz.
 - **`hb connections [--json]`:** Bağlantılarını listeler (durum, hesap e-postası, son yenileme). Token hiçbir zaman gösterilmez.
 - **`hb disconnect claude [--yes]`:** Bağlantıyı keser; çalışan makinelerdeki giriş dosyası kaldırılır.
-- **Hata mesajları:** Claude bağlantısı (`CLAUDE_*`, ör. süresi dolmuş ya da hatalı kod, yeniden bağlanma gerekiyor) ve uygulama şablonları (`APP_*`) için Türkçe/İngilizce mesajlar eklendi.
+- **Hata mesajları:** Disk (`DISK_*`, `INVALID_DISK_NAME`, `PLAN_LIMIT_DISK*`), Claude bağlantısı (`CLAUDE_*`) ve uygulama şablonları (`APP_*`) için Türkçe/İngilizce mesajlar. Sunucudan gelen disk ve makine adlarındaki kontrol karakterleri ekrana basılmadan temizlenir.
+- **Bilinen sınırlar:** `hb ls` tablosunda disk sütunu yok (`--json`'da var). Adı yalnız rakamdan oluşan bir disk (`50`) `hb disk grow 50`'de eski biçim sayılır; iki argümanla ya da kimlikle yaz. Diskler güncel API'yi ister.
 
 ## [0.7.0] - 2026-12-09
 

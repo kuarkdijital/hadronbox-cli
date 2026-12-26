@@ -8,13 +8,14 @@ import {
   type Machine,
   type Quota,
 } from '../api/machines';
+import { DISK_NAME_PATTERN, DISK_REF_PATTERN, DISK_SIZES, responseWarnings } from '../api/disks';
 import { resolveMachine } from '../api/resolve-machine';
 import { FANOUT_MAX_COUNT, fanoutSnapshot, resolveSnapshot, SNAPSHOT_ID_PATTERN } from '../api/snapshots';
 import { CliError, cliError } from '../errors/cli-error';
 import { ExitCode } from '../errors/exit-codes';
 import { apiPath, type ApiClient } from '../http/client';
 import { localize, type Lang, type Localized } from '../i18n';
-import type { JsonObject } from '../json';
+import { isRecord, type JsonObject } from '../json';
 import {
   formatDateTime,
   formatMib,
@@ -234,19 +235,21 @@ const createCommand: CommandSpec = {
   aliases: ['new'],
   summary: { tr: 'Yeni makine oluşturur; adı stdout’a yazar', en: 'Create a machine; prints its name on stdout' },
   usage:
-    'machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad> [--count <n> [--prefix <ön ek>] [--partial]]] [--idle-timeout <dakika>] [--no-auto-pause] [--tool <araç>]...',
+    'machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad> [--count <n> [--prefix <ön ek>] [--partial]]] [--disk <id|ad> | --new-disk <ad> [--disk-size 20|50|100]] [--idle-timeout <dakika>] [--no-auto-pause] [--tool <araç>]...',
   examples: [
     'hb machines create',
     'hb create web --size medium',
     'hb create web --tool claude-code --tool node',
+    'hb create web --disk proje-a',
+    'hb create web --new-disk proje-b --disk-size 50',
     'hb create web2 --from-snapshot web-ilk',
     'hb create --from-snapshot web-ilk --count 3 --prefix deney',
     'hb create --from-snapshot web-ilk --count 5 --partial',
     'NAME=$(hb create) && hb status "$NAME"',
   ],
   notes: {
-    tr: '--count ile aynı snapshot’tan 1–10 makine birden açılır (ad: <ön ek>-1, <ön ek>-2 …; ön ek verilmezse snapshot adı). Makine sınırı, bakiye ve harcama sınırı önceden denetlenir: hepsi sığmıyorsa hiçbiri açılmaz ve istenen / açılabilen sayı yazılır. --partial ile sığan kadarı açılır; açılamayanlar listelenir ve çıkış kodu 6 olur. Saatlik tahmini maliyet yazılır.',
-    en: '--count opens 1–10 machines from the same snapshot at once (names: <prefix>-1, <prefix>-2 …; the snapshot name when no prefix is given). The machine limit, the balance and the spend budget are checked first: if not all fit, none opens and the requested / available count is printed. --partial opens as many as fit; the rest are listed and the exit code is 6. The estimated hourly cost is printed.',
+    tr: 'Disk seçmezsen makine geçici diskle açılır: makine silinince /workspace’teki veri de gider. Kalıcı veri için --disk ile mevcut diskini (hb disk ls) ya da --new-disk ile yeni bir disk seç; disk makine silinince kalır ve ücretlenmeye devam eder. --count ile aynı snapshot’tan 1–10 makine birden açılır (ad: <ön ek>-1, <ön ek>-2 …; ön ek verilmezse snapshot adı). Makine sınırı, bakiye ve harcama sınırı önceden denetlenir: hepsi sığmıyorsa hiçbiri açılmaz ve istenen / açılabilen sayı yazılır. --partial ile sığan kadarı açılır; açılamayanlar listelenir ve çıkış kodu 6 olur. Saatlik tahmini maliyet yazılır.',
+    en: 'Without a disk the machine gets a temporary disk: the data in /workspace goes with the machine. For data that stays, choose one of your disks with --disk (hb disk ls) or a new one with --new-disk; the disk stays after the machine is deleted and is billed while it exists. --count opens 1–10 machines from the same snapshot at once (names: <prefix>-1, <prefix>-2 …; the snapshot name when no prefix is given). The machine limit, the balance and the spend budget are checked first: if not all fit, none opens and the requested / available count is printed. --partial opens as many as fit; the rest are listed and the exit code is 6. The estimated hourly cost is printed.',
   },
   maxPositionals: 1,
   options: {
@@ -301,6 +304,31 @@ const createCommand: CommandSpec = {
         en: 'With --count: if not all fit, open as many as fit (default: open none)',
       },
     },
+    disk: {
+      type: 'string',
+      valueName: 'id|ad',
+      description: {
+        tr: 'Kalıcı diskini tak (ad ya da vol_… kimliği; hb disk ls). Disk boşta olmalı ve senin olmalı',
+        en: 'Attach your persistent disk (name or vol_… id; hb disk ls). The disk must be idle and yours',
+      },
+    },
+    'new-disk': {
+      type: 'string',
+      valueName: 'ad',
+      description: {
+        tr: 'Makineyle birlikte bu adda yeni bir kalıcı disk oluştur ve tak (makine silinince disk kalır)',
+        en: 'Create a new persistent disk with this name and attach it (the disk stays when the machine is deleted)',
+      },
+    },
+    'disk-size': {
+      type: 'string',
+      valueName: DISK_SIZES.join('|'),
+      choices: DISK_SIZES,
+      description: {
+        tr: '--new-disk ile: yeni diskin boyutu, GB (varsayılan 20; paket en büyük boyutu belirler)',
+        en: 'With --new-disk: size of the new disk in GB (default 20; the package decides the largest size)',
+      },
+    },
     'idle-timeout': IDLE_TIMEOUT_OPTION,
     'no-auto-pause': NO_AUTO_PAUSE_OPTION,
     tool: TOOL_OPTION,
@@ -331,8 +359,11 @@ const createCommand: CommandSpec = {
         second: fromSnapshot === undefined ? '--snapshot' : '--from-snapshot',
       });
     }
+    const snapshotOption =
+      snapshot === undefined ? undefined : fromSnapshot === undefined ? '--snapshot' : '--from-snapshot';
+    const disk = diskFields(ctx, snapshotOption);
     const size = stringValue(ctx.args.values, 'size');
-    const base: JsonObject = {};
+    const base: JsonObject = { ...disk };
     if (size !== undefined) base.size = size;
     if (template !== undefined) base.templateCode = template;
     const idleTimeout = idleTimeoutValue(ctx);
@@ -348,10 +379,14 @@ const createCommand: CommandSpec = {
     const fan = fanoutOptions(ctx, snapshot, given);
     if (fan !== null) return runFanout(ctx, api, base.snapshotId as string, fan, size);
     let machine: Machine | undefined;
+    let warnings: string[] = [];
     for (let attempt = 0; machine === undefined; attempt += 1) {
       const name = given ?? generateMachineName();
       try {
-        machine = await api.post('/sandboxes', parseMachine, { body: { ...base, name } });
+        // send(): the success envelope's meta.warnings (EPHEMERAL_WORKSPACE) is needed besides the machine.
+        const response = await api.send('POST', '/sandboxes', { body: { ...base, name } });
+        machine = parseCreated(response.body, response.status);
+        warnings = responseWarnings(response.body);
       } catch (error) {
         // A generated name may collide with an existing machine: pick another one.
         const retry = given === undefined && error instanceof CliError && error.code === 'NAME_TAKEN';
@@ -364,6 +399,14 @@ const createCommand: CommandSpec = {
           ? `Makine oluşturuldu: ${machine.name} (${statusLabel(machine.status, 'tr')})`
           : `Machine created: ${machine.name} (${statusLabel(machine.status, 'en')})`,
       );
+      if (machine.disk !== null) {
+        ctx.out.info(`Disk: ${machine.disk.name} (${formatMib(machine.disk.sizeMib)}, /workspace)`);
+      }
+    }
+    // stderr in both modes (stdout stays one document with --json, where meta.warnings carries the same code).
+    for (const warning of warnings) {
+      const text = RESPONSE_WARNING_TEXT[warning];
+      if (text !== undefined) ctx.out.warn(text[ctx.lang]);
     }
     if (!ctx.out.json && tools.length > 0) {
       ctx.out.info(
@@ -372,9 +415,53 @@ const createCommand: CommandSpec = {
           : `Tools are installing in the background; you can use the machine now. State: hb tools ls ${machine.name}`,
       );
     }
-    ctx.out.result(machine.name, machine.raw);
+    ctx.out.result(machine.name, warnings.length === 0 ? machine.raw : { ...machine.raw, meta: { warnings } });
   },
 };
+
+/** `meta.warnings` codes of a machine create the CLI explains (ADR-diskler §3); unknown codes stay in --json only. */
+const RESPONSE_WARNING_TEXT: Readonly<Record<string, Localized>> = {
+  EPHEMERAL_WORKSPACE: {
+    tr: 'geçici disk: makine silinince /workspace’teki veri gider. Kalıcı veri için --disk <ad> ya da --new-disk <ad> kullan (hb disk ls).',
+    en: 'temporary disk: the data in /workspace goes when the machine is deleted. For data that stays use --disk <name> or --new-disk <name> (hb disk ls).',
+  },
+};
+
+function parseCreated(body: unknown, status: number): Machine {
+  const data = isRecord(body) && 'data' in body ? body.data : body;
+  try {
+    return parseMachine(data);
+  } catch (error) {
+    throw cliError('UNEXPECTED_RESPONSE', { status }, { cause: error });
+  }
+}
+
+/**
+ * `--disk` / `--new-disk` / `--disk-size` of `machines create` → `diskId` / `newDisk` (ADR-diskler §3). The API takes
+ * a disk name as `diskId` too, so nothing is resolved here. A snapshot boots with its own disk (API DISK_WITH_SNAPSHOT).
+ */
+function diskFields(ctx: CommandContext, snapshotOption: string | undefined): JsonObject {
+  const disk = stringValue(ctx.args.values, 'disk');
+  const newDisk = stringValue(ctx.args.values, 'new-disk');
+  const diskSize = stringValue(ctx.args.values, 'disk-size');
+  if (disk !== undefined && newDisk !== undefined) {
+    throw cliError('CONFLICTING_OPTIONS', { first: '--disk', second: '--new-disk' });
+  }
+  if (diskSize !== undefined && newDisk === undefined) throw cliError('MISSING_ARGUMENT', { name: '--new-disk' });
+  const chosen = disk !== undefined ? '--disk' : newDisk !== undefined ? '--new-disk' : undefined;
+  if (chosen !== undefined && snapshotOption !== undefined) {
+    throw cliError('CONFLICTING_OPTIONS', { first: chosen, second: snapshotOption });
+  }
+  if (disk !== undefined) {
+    if (!DISK_REF_PATTERN.test(disk)) throw cliError('INVALID_DISK_NAME', { name: disk });
+    return { diskId: disk };
+  }
+  if (newDisk !== undefined) {
+    if (!DISK_NAME_PATTERN.test(newDisk)) throw cliError('INVALID_DISK_NAME', { name: newDisk });
+    return { newDisk: { name: newDisk, sizeGib: Number(diskSize ?? '20') } };
+  }
+  return {};
+}
 
 /**
  * Gate for irreversible actions (rm, stop --hard): `--yes` skips; on a terminal ask (e/H); otherwise
@@ -564,14 +651,14 @@ function resourcesText(machine: Machine, lang: Lang): string {
   if (machine.vcpuCount !== null) parts.push(`${machine.vcpuCount} vCPU`);
   if (machine.memoryMib !== null) parts.push(`${formatMib(machine.memoryMib)} RAM`);
   // The persistent /workspace size is what users care about; `diskMib` is the preset's free temporary machine disk.
-  if (machine.workspace === 'persistent' && machine.workspaceSizeMib !== null) {
-    let disk = tr
-      ? `kalıcı disk ${formatMib(machine.workspaceSizeMib)}`
-      : `persistent disk ${formatMib(machine.workspaceSizeMib)}`;
-    if (machine.workspaceRequestedSizeMib !== null) {
-      disk += tr
-        ? ` (sonraki başlatmada ${formatMib(machine.workspaceRequestedSizeMib)})`
-        : ` (${formatMib(machine.workspaceRequestedSizeMib)} at next start)`;
+  // ADR-diskler §3: a newer API names the disk (`disk`); the workspace* fields carry the same sizes.
+  const sizeMib = machine.disk?.sizeMib ?? machine.workspaceSizeMib;
+  if ((machine.workspace === 'persistent' || machine.disk !== null) && sizeMib !== null) {
+    const named = machine.disk === null ? '' : `${machine.disk.name} `;
+    let disk = tr ? `kalıcı disk ${named}${formatMib(sizeMib)}` : `persistent disk ${named}${formatMib(sizeMib)}`;
+    const requested = machine.disk === null ? machine.workspaceRequestedSizeMib : machine.disk.requestedSizeMib;
+    if (requested !== null) {
+      disk += tr ? ` (sonraki başlatmada ${formatMib(requested)})` : ` (${formatMib(requested)} at next start)`;
     }
     parts.push(disk);
   } else if (machine.diskMib !== null) {

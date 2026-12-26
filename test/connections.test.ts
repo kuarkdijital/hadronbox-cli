@@ -66,6 +66,10 @@ function prompter(answers: { secret?: string; confirm?: boolean }): Prompter & {
       asked.push(question);
       return answers.secret ?? '';
     },
+    async text(question) {
+      asked.push(question);
+      return '';
+    },
   };
 }
 

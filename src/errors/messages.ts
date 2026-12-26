@@ -91,6 +91,11 @@ export const CLI_ERRORS = {
     tr: 'Makine adı geçersiz: "{name}". Küçük harf, rakam ve "-" kullan; harf veya rakamla başlasın (2–40 karakter).',
     en: 'Invalid machine name: "{name}". Use lowercase letters, digits and "-", starting with a letter or digit (2–40 characters).',
   },
+  INVALID_DISK_NAME: {
+    exit: ExitCode.USAGE,
+    tr: 'Disk adı geçersiz: "{name}". Küçük harf, rakam ve "-" kullan; harf veya rakamla başlasın (2–40 karakter).',
+    en: 'Invalid disk name: "{name}". Use lowercase letters, digits and "-", starting with a letter or digit (2–40 characters).',
+  },
   AMBIGUOUS_MACHINE: {
     exit: ExitCode.USAGE,
     tr: '"{name}" adında birden çok makine var; kimlikle belirt: {ids}',
@@ -910,6 +915,53 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, Localized>> = {
   CLAUDE_OAUTH_UNAVAILABLE: {
     tr: 'Claude girişi şu anda tamamlanamadı. Biraz sonra yeniden dene.',
     en: 'The Claude sign-in could not be completed right now. Try again shortly.',
+  },
+  // Named disks (ADR-diskler, /v1/disks; hb disk ls|show|create|grow|rename|rm, hb create --disk / --new-disk).
+  DISKS_DISABLED: {
+    tr: 'Adlandırılmış diskler bu ortamda henüz açık değil. Kalıcı diskini hb disk ile görebilir, hb disk grow <boyut> ile büyütebilirsin.',
+    en: 'Named disks are not available in this environment yet. See your persistent disk with hb disk and grow it with hb disk grow <size>.',
+  },
+  DISK_NOT_FOUND: {
+    tr: 'Bu disk bulunamadı. Disklerini gör: hb disk ls',
+    en: 'This disk was not found. See your disks: hb disk ls',
+  },
+  DISK_NAME_TAKEN: {
+    tr: 'Bu kuruluşta bu adda bir disk zaten var. Başka bir ad seç.',
+    en: 'A disk with this name already exists in this organization. Choose another name.',
+  },
+  DISK_NOT_OWNER: {
+    tr: 'Bu işlemi yalnız diskin sahibi yapabilir.',
+    en: 'Only the owner of the disk can do this.',
+  },
+  PLAN_LIMIT_DISKS: {
+    tr: 'Disk sınırına ulaştın. Kullanmadığın bir diski silip tekrar dene.',
+    en: 'You have reached your disk limit. Delete a disk you no longer use and try again.',
+  },
+  PLAN_LIMIT_DISK_STORAGE: {
+    tr: 'Disklerinin toplam boyutu paket sınırını aşıyor. Daha küçük bir boyut seç ya da kullanmadığın bir diski sil.',
+    en: 'The total size of your disks would exceed your plan limit. Choose a smaller size or delete a disk you no longer use.',
+  },
+  // ADR-diskler D3: `diskId` / `newDisk` of a machine create.
+  DISK_IN_USE: {
+    tr: 'Bu disk bir makineye takılı. O makineyi sil ya da başka bir disk seç (hb disk ls).',
+    en: 'This disk is attached to a machine. Delete that machine or choose another disk (hb disk ls).',
+  },
+  DISK_UNAVAILABLE: {
+    tr: 'Bu disk şu an kullanılamıyor (kayıp ya da sunucular arasında taşınıyor). Biraz sonra yeniden dene.',
+    en: 'This disk is not available right now (lost or moving between hosts). Try again later.',
+  },
+  DISK_OVER_PLAN: {
+    tr: 'Bu disk paketinin izin verdiği en büyük boyuttan büyük. Paketini yükselt ya da başka bir disk seç.',
+    en: 'This disk is larger than your plan allows. Upgrade your plan or choose another disk.',
+  },
+  DISK_WITH_SNAPSHOT: {
+    tr: "Snapshot'tan açılan makineye disk seçilemez; makine snapshot'ın kendi diskiyle açılır.",
+    en: 'A machine created from a snapshot cannot get a disk; it boots with the snapshot’s own disk.',
+  },
+  // ADR-diskler D4: DELETE /v1/disks/:id.
+  DISK_CONFIRM_MISMATCH: {
+    tr: 'Onay için diskin adını tam olarak yaz.',
+    en: 'Type the exact name of the disk to confirm.',
   },
   // App templates (ADR-uygulama-sablonlari): `hb create --app`, the app status / logs / credentials.
   APP_TEMPLATE_NOT_FOUND: {

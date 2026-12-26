@@ -55,6 +55,7 @@ export interface MainIO {
 const noPrompter: Prompter = {
   confirm: () => Promise.reject(new Error('no prompter configured')),
   secret: () => Promise.reject(new Error('no prompter configured')),
+  text: () => Promise.reject(new Error('no prompter configured')),
 };
 
 /** `--lang` > `HADRONBOX_LANG` > tr. An invalid env value is ignored here and reported by resolveLang. */

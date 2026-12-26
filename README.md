@@ -62,7 +62,7 @@ kullanıcı adı ve parola da hata mesajlarında `***@` olarak gizlenir.
 
 ```sh
 hb machines ls [--status running]         # tablo + kota; kısa yol: hb ls
-hb machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad>] [--idle-timeout <dakika>] [--no-auto-pause]
+hb machines create [ad] [--size small|medium|large] [--template <kod>] [--from-snapshot <id|ad>] [--disk <disk> | --new-disk <ad>] [--idle-timeout <dakika>] [--no-auto-pause]
 hb machines status <ad>                   # durum, kaynaklar, boşta kalma, otomatik duraklatma
 hb machines set <ad> [--idle-timeout <dakika>] [--auto-pause | --no-auto-pause]
 hb machines pause <ad> [--hard [--yes]]   # takma ad: stop; --hard kalıcı durdurur (onay ister)
@@ -197,6 +197,36 @@ hb credits ledger [--limit <n>]   # bakiye hareketleri, en yeni önce (1–100, 
 - `hb balance`, `hb credits` ile aynıdır; `--json` API nesnesini olduğu gibi yazar (tutarlar kuruş).
 - Bakiye yaptırımı şu an kapalıdır: bakiye bitse de makineler duraklatılmaz. Açıldığında bakiye bitince çalışan makineler duraklatılır ve yeni makine açılamaz (`CREDIT_INSUFFICIENT`, çıkış kodu 5).
 
+## Diskler (`hb disk`, 0.8.0)
+
+Kalıcı diskler makineden bağımsızdır: makine silinince disk ve verisi kalır, yeni makineye takılabilir. Panelde:
+https://hadronbox.tr/panel/diskler
+
+```sh
+hb disk                                  # disklerin (adlandırılmış diskler kapalıysa eski görünüm: ana disk boyutu)
+hb disk ls                               # ad, boyut (bekleyen büyütme), durum, takılı makine, aylık tahmin, sınır
+hb disk show <disk>                      # ayrıntı (kimlik, sahip, son yedek)
+hb disk create <ad> [--size 20|50|100]   # yeni disk (varsayılan 20 GB)
+hb disk grow <disk> <20|50|100>          # büyütme (yalnız büyür, veri korunur)
+hb disk rename <disk> <yeni-ad>
+hb disk rm <disk> [--confirm <ad> | --yes]   # adını yazarak onay ister
+hb create web --disk <disk>                       # mevcut diski tak
+hb create web --new-disk <ad> [--disk-size 50]    # makineyle birlikte yeni disk
+```
+
+- `<disk>` diskin adı ya da `vol_…` kimliğidir; ad API'de çözülür. Disk adı kuralı: `^[a-z0-9][a-z0-9-]{1,39}$`,
+  kuruluşta benzersiz (`DISK_NAME_TAKEN`, çıkış 6).
+- Disk seçilmeden açılan makine **geçici diskle** çalışır: makine silinince `/workspace` gider. CLI bunu stderr'de bir
+  uyarı satırıyla söyler; `--json` çıktısında aynı bilgi `meta.warnings: ["EPHEMERAL_WORKSPACE"]` alanındadır.
+  `--disk` ile `--new-disk` birlikte kullanılamaz; snapshot'tan açılan makineye disk seçilemez.
+- `rm` terminalde diskin adını yazmanı ister (boş bırakmak iptal eder, farklı ad `DISK_CONFIRM_MISMATCH`, hiçbir şey
+  silinmez). Etkileşimsiz çalışırken `--confirm <ad>` ya da `--yes` gerekir, yoksa `CONFIRMATION_REQUIRED` (çıkış 2).
+  Takılı disk silinemez (`DISK_IN_USE`, çıkış 6; önce makineyi sil). API anahtarıyla silmek için anahtarda
+  `disks:delete` kapsamı açıkça olmalı.
+- Eski biçim `hb disk grow <boyut>` ana diskini büyütmeye devam eder (kullanımdan kalkıyor; yeni biçimi önerir).
+- Hata kodları: `DISK_NOT_FOUND` (4), `DISK_NOT_OWNER` (3), `DISK_IN_USE` / `DISK_UNAVAILABLE` (6),
+  `PLAN_LIMIT_DISKS` / `PLAN_LIMIT_DISK_STORAGE` (5), `DISKS_DISABLED` (diskler bu ortamda kapalıyken, 4).
+
 ## Önizleme portları (`hb ports`)
 
 ```sh
@@ -268,7 +298,7 @@ hb ports expose web 4096                                  # servise dışarıdan
 ## Claude Code girişi (`hb connect claude`)
 
 Claude Code'a bir kez giriş yap; özel makinelerinde `claude` giriş istemeden açılır. Panelde de aynı bağlantı var:
-https://hadronbox.tr/panel/entegrasyonlar
+https://hadronbox.tr/panel/entegrasyonlar/claude-code
 
 ```sh
 hb connect claude            # adresi yazar, claude.ai'de onayla, gösterilen kodu (# dahil) yapıştır
